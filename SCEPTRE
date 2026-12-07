@@ -1,0 +1,130 @@
+# read the SCEPTRE package details here- https://timothy-barry.github.io/sceptre-book/sceptre.html
+
+
+rm(list = ls()) #clearing variables
+
+library(R.utils)
+library(sceptre)
+library(dplyr)
+library(cowplot)
+
+# Load the grna_target_data_frame_highmoi from a CSV file
+grna_target_data_frame_highmoi <- read.csv("/wynton/group/pollen/yash/schaqers/sceptre_fb.csv")
+
+# Define the directories
+directories <- c(
+  "/wynton/group/pollen/yash/schaqerscombined/1_2/outs/filtered_feature_bc_matrix",
+  "/wynton/group/pollen/yash/schaqerscombined/3_4/outs/filtered_feature_bc_matrix",
+  "/wynton/group/pollen/yash/schaqerscombined/5/outs/filtered_feature_bc_matrix",
+  "/wynton/group/pollen/yash/schaqerscombined/6_7/outs/filtered_feature_bc_matrix",
+  "/wynton/group/pollen/yash/schaqerscombined/8_9/outs/filtered_feature_bc_matrix"
+)
+
+#Load top PCs
+topPCs <- read.csv("/wynton/home/pollenlab/yabeykoon/topPCsAsCoVars.csv")
+
+additional_cells_to_remove <- read.csv('/wynton/home/pollenlab/yabeykoon/onebased_CBDoubletsandLClusters_sorted.csv', header = FALSE)$V1
+
+# Import data from Cell Ranger directories using the loaded grna_target_data_frame
+sceptre_object <- import_data_from_cellranger(
+  directories = directories,
+  moi = "high",
+  grna_target_data_frame = grna_target_data_frame_highmoi,
+  extra_covariates = topPCs
+)
+
+sceptre_object
+
+my_formula <- formula(~log(response_n_nonzero) + log(response_n_umis) + log(grna_n_nonzero + 1) + log(grna_n_umis + 1) + batch + PC_1 + PC_2 + PC_3 + PC_4 + PC_5)
+
+discovery_pairs <- construct_cis_pairs(
+  sceptre_object = sceptre_object,
+  distance_threshold = 0.5e6
+)
+
+sceptre_object <- set_analysis_parameters(
+  sceptre_object = sceptre_object,
+  discovery_pairs = discovery_pairs,
+  side = "left",
+  grna_integration_strategy = "bonferroni",
+  resampling_approximation = "no_approximation",
+  resampling_mechanism = "permutations",
+  formula_object = my_formula
+)
+print(sceptre_object) # output suppressed for brevity
+
+plot_grna_count_distributions(sceptre_object)
+
+plot_covariates(sceptre_object, p_mito_threshold = 0.075)
+
+# high-MOI CRISPRi data
+sceptre_object <- assign_grnas(
+  sceptre_object = sceptre_object,
+  n_em_rep = 20,
+  n_nonzero_cells_cutoff = 100,
+  backup_threshold = 10,
+  probability_threshold = 0.99,
+  method = "mixture", parallel = FALSE
+)
+print(sceptre_object) # output suppressed for brevity
+
+plot(sceptre_object)
+
+sceptre_object <- sceptre_object |>
+  run_qc(
+    p_mito_threshold = 0.075,
+    n_nonzero_trt_thresh = 100L,
+    n_nonzero_cntrl_thresh = 100L,
+    response_n_nonzero_range = c(0.2, 0.95),
+    response_n_umis_range = c(0.1, 0.95),
+    additional_cells_to_remove = additional_cells_to_remove
+  )
+print(sceptre_object) # output suppressed for brevity
+plot(sceptre_object)
+plot_covariates(sceptre_object)
+
+grna_assignment_matrix_optimization18 <- get_grna_assignments(
+  sceptre_object = sceptre_object,
+  apply_cellwise_qc = TRUE
+)
+
+#set parallel to FALSE when running on cluster according to SCEPTRE website
+sceptre_object <- run_calibration_check(sceptre_object, parallel = FALSE)
+print(sceptre_object) # output suppressed for brevity
+
+plot(sceptre_object)
+
+sceptre_object <- run_discovery_analysis(sceptre_object, parallel = FALSE)
+
+plot(sceptre_object)
+
+saveRDS(sceptre_object, file = "/wynton/home/pollenlab/yabeykoon/S4_sceptre_object.rds")
+
+disc_pair <- plot_response_grna_target_pair(sceptre_object = sceptre_object,
+                                            response_id = "ENSG00000134121",
+                                            grna_target = "312_HAQER0297")
+plot_grid(disc_pair)
+
+
+result_optimization18_sceptre_combined <- get_result(
+  sceptre_object = sceptre_object,
+  analysis = "run_discovery_analysis"
+)
+
+head(result_optimization18_sceptre_combined)
+
+write_outputs_to_directory(
+  sceptre_object = sceptre_object, 
+  directory = "~/optimization18_sceptre_combined_outputs"
+)
+
+
+list.files("~/optimization18_sceptre_combined_outputs")
+
+# Define the path where you want to save the CSV file
+output_path <- "~/optimization18_sceptre_combined_outputs/result_optimization18_sceptre_combined.csv"
+
+# Save the data frame as a CSV file
+write.csv(result_optimization18_sceptre_combined, file = output_path, row.names = FALSE)
+
+list.files("~/optimization18_sceptre_combined_outputs")
