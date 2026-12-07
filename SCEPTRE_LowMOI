@@ -1,0 +1,118 @@
+#Refer to SCEPTRE pipeline here- https://timothy-barry.github.io/sceptre-book/sceptre.html
+#This is an example SCEPTRE analysis for HAQER Low MOI Perturb-seq in human cells captures from 10x scRNA-seq
+
+
+rm(list = ls()) #clearing variables
+
+library(R.utils)
+library(sceptre)
+
+# Load the grna_target_data_frame_highmoi from a CSV file
+grna_target_data_frame_lowmoi <- read.csv("/wynton/group/pollen/yash/lowmoischaqers/lm_sceptre_fb.csv")
+
+# Reload and inspect matrices
+response_matrix <- readRDS("/wynton/group/pollen/yash/lowmoischaqers/h_lm_sceptre/v3_response_matrix_grch38.rds")
+grna_matrix <- readRDS("/wynton/group/pollen/yash/lowmoischaqers/h_lm_sceptre/v3_grna_matrix_grch38.rds")
+
+# Verify loaded objects
+cat("Response Matrix Dimensions:", dim(response_matrix), "\n")
+cat("gRNA Matrix Dimensions:", dim(grna_matrix), "\n")
+head(grna_target_data_frame_lowmoi)
+head(response_matrix)
+
+# Make row names unique
+rownames(response_matrix) <- make.unique(rownames(response_matrix))
+
+sceptre_object <- import_data(
+  response_matrix = response_matrix,
+  grna_matrix = grna_matrix,
+  grna_target_data_frame = grna_target_data_frame_lowmoi,
+  moi = "low"
+)
+
+discovery_pairs <- construct_cis_pairs(
+  sceptre_object = sceptre_object,
+  distance_threshold = 0.5e6
+)
+
+
+sceptre_object <- set_analysis_parameters(
+  sceptre_object = sceptre_object,
+  discovery_pairs = discovery_pairs,
+  side = "left",
+  grna_integration_strategy = "singleton",
+  resampling_approximation = "no_approximation",
+  resampling_mechanism = "permutations" 
+)
+print(sceptre_object) # output suppressed for brevity
+
+plot_grna_count_distributions(sceptre_object)
+
+sceptre_object <- assign_grnas(
+  sceptre_object = sceptre_object,
+  n_em_rep = 20,
+  n_nonzero_cells_cutoff = 100,
+  backup_threshold = 10,
+  probability_threshold = 0.99,
+  method = "mixture", parallel = FALSE
+)
+print(sceptre_object) # output suppressed for brevity
+
+plot(sceptre_object)
+
+sceptre_object <- sceptre_object |>
+  run_qc(
+    p_mito_threshold = 0.075,
+    n_nonzero_trt_thresh = 7L,
+    n_nonzero_cntrl_thresh = 7L,
+    response_n_nonzero_range = c(0.2, 0.95),
+    response_n_umis_range = c(0.1, 0.95)
+  )
+print(sceptre_object) # output suppressed for brevity
+plot(sceptre_object)
+
+result_optimization_v4_singleton_human <- get_grna_assignments(
+  sceptre_object = sceptre_object,
+  apply_cellwise_qc = TRUE
+)
+#set parallel to FALSE when running on cluster according to SCEPTRE website
+sceptre_object <- run_calibration_check(sceptre_object, parallel = FALSE)
+print(sceptre_object) # output suppressed for brevity
+
+plot(sceptre_object)
+
+sceptre_object <- run_discovery_analysis(sceptre_object, parallel = FALSE)
+print(sceptre_object) # output suppressed for brevity
+
+plot(sceptre_object)
+
+result_optimization_v4_singleton_human <- get_result(
+  sceptre_object = sceptre_object,
+  analysis = "run_discovery_analysis"
+)
+
+
+# Define the directory path
+output_directory <- "/wynton/group/pollen/yash/lowmoischaqers/result_optimization_v4_singleton_human_outputs/"
+
+# Check if the directory exists
+if (!dir.exists(output_directory)) {
+  # Create the directory (including any parent directories)
+  dir.create(output_directory, recursive = TRUE)
+  cat("Directory created:", output_directory, "\n")
+} else {
+  cat("Directory already exists:", output_directory, "\n")
+}
+
+# Write outputs to the directory
+write_outputs_to_directory(
+  sceptre_object = sceptre_object, 
+  directory = output_directory
+)
+
+# Save the result as a CSV file in the defined directory
+output_path <- file.path(output_directory, "result_optimization_v4_singleton_human.csv")
+write.csv(result_optimization_v4_singleton_human, file = output_path, row.names = FALSE)
+
+# Verify the saved files in the output directory
+list.files(output_directory)
