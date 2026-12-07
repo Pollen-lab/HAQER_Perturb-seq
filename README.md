@@ -7,8 +7,8 @@ Our raw data for bulk ATAC-seq and bulk H3K4me3 CUT&Tag for rhesus can be access
 
 Below is a summary of software tools we used at each step of analysis:
 
-10x scRNA-seq preprocessing - Scanpy
-Perturb-seq analysis- SCEPTRE
-Perturb-seq cell type-specific analysis- Dreamlet
-Bulk ATAC peak calling- Genrich
+10x scRNA-seq preprocessing - Scanpy;
+Perturb-seq analysis- SCEPTRE;
+Perturb-seq cell type-specific analysis- Dreamlet;
+Bulk ATAC peak calling- Genrich;
 Bulk H3K4me3 peak calling- SEACCR
