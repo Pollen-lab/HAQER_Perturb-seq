@@ -3,88 +3,112 @@
 
 ##Cutadapt for adapter trimming####################################################################################
 
-#!/bin/bash
-#$ -S /bin/bash
-#$ -cwd
-#$ -j y
-#$ -l mem_free=256G
-#$ -l h_rt=48:00:00
-#
-# Step 1: Trim Nextera adapters from paired-end ATAC-seq reads with cutadapt.
-#   Removes bases with quality < 25 and read pairs shorter than 20 bp.
-#
-# Usage:  qsub -pe smp <N> 01_cutadapt_trim.sh <fastq_dir>
-#
-# Input : <fastq_dir>/<sample>_S*_R1*.fastq.gz and matching R2 files
-#         (e.g. H14_rep1_S1_L001_R1_001.fastq.gz)
-# Output: <fastq_dir>/<sample>_trimmed_R1.fq, <sample>_trimmed_R2.fq
+#### usage: in directory containing FASTQs, enter path to script, e.g. ~/Desktop/Omni-ATAC-scripts/cutadapt.sh
 
-set -euo pipefail
+#### use cutadapt to trim Nextera adapters, remove bases q<25 and reads <20 bp
 
-FASTQ_DIR=${1:?Usage: 01_cutadapt_trim.sh <fastq_dir>}
-THREADS=${NSLOTS:-1}
-ADAPTER="CTGTCTCTTATACACATCT"   # Nextera transposase adapter
 
-cd "$FASTQ_DIR"
+ADAPTER="CTGTCTCTTATACACATCT"
 
-find . -mindepth 1 -maxdepth 1 -type f -name "*R1*.fastq.gz" | sort -V | while read -r fname; do
+#### search current directory (no subdirectories) for file names ending with .fastq.gz and containing R1 (e.g. WT8861_rep1_S104_L002_R2_001.fastq.gz) 
+find . -mindepth 1 -maxdepth 1 -type f -name "*R1*.fastq.gz" | sort -V | while read fname; do
+    #### Strip file path (everything before last slash) off of file name
     fname="${fname##*/}"
+    #### Get prefix of filename (before R1)
     fnpre="${fname%R1*}"
+    #### Get suffix of filename (after R1)
     fnsuf="${fname##*R1}"
+    #### Create R2 file name
     fname2="${fnpre}R2${fnsuf}"
+    #### Create output file name prefix
     fnbase="${fname%*_S*.fastq.gz}"
-
-    echo "[cutadapt] ${fname} + ${fname2} -> ${fnbase}_trimmed_R{1,2}.fq"
-    cutadapt -a "$ADAPTER" -A "$ADAPTER" -q 25 --minimum-length 20 -j "$THREADS" \
-        -o "${fnbase}_trimmed_R1.fq" -p "${fnbase}_trimmed_R2.fq" \
-        "$fname" "$fname2"
+    #### before running cutadapt, check contents of variables
+    #echo "$ADAPTER ${fnbase}_trimmed_R1.fq ${fnbase}_trimmed_R2.fq $fname $fname2"
+    cutadapt -a "$ADAPTER" -A "$ADAPTER" -q 25 --minimum-length 20 -j 0 -o "${fnbase}_trimmed_R1.fq" -p "${fnbase}_trimmed_R2.fq" "$fname" "$fname2"
 done
 
 
 
+##Bowtie Alignement- align trimmed reads to refernce genome####################################################################################
 
-##Bowtie Alignement####################################################################################
 
-#!/bin/bash
-#$ -S /bin/bash
-#$ -cwd
-#$ -j y
-#$ -l mem_free=256G
-#$ -l h_rt=48:00:00
-#
-# Step 3: Align trimmed reads with Bowtie2 and keep alignments with MAPQ >= 30.
-#   --very-sensitive, maximum fragment length 2000 bp (-X 2000),
-#   up to 10 alignments per read (-k 10).
-#
-# Usage:  qsub -pe smp <N> 03_bowtie2_align.sh <species> <trimmed_fastq_dir> <bowtie2_index_prefix>
-#   e.g.  qsub -pe smp 16 03_bowtie2_align.sh human   data/human   ref/human/Bowtie2_idx
-#         qsub -pe smp 16 03_bowtie2_align.sh macaque data/macaque ref/macaque/Bowtie2_idx
-#
-# Input : <dir>/<sample>_trimmed_R1.fq, <sample>_trimmed_R2.fq   (from step 1)
-# Output: <dir>/<sample>_BowTie2.bam   (unsorted, MAPQ >= 30)
+#!/bin/bash           # the shell language when run outside of the job scheduler
+#                     # lines starting with #$ is an instruction to the job scheduler
+#$ -S /bin/bash       # the shell language when run via the job scheduler [IMPORTANT]
+#$ -cwd               # job should run in the current working directory
+#$ -j y               # STDERR and STDOUT should be joined
+#$ -l mem_free=256G     # job requires up to 1 GiB of RAM per slot
+#$ -l scratch=2G      # job requires up to 2 GiB of local /scratch space
+#$ -l h_rt=48:00:00   # job requires up to 48 hours of runtime
 
-set -euo pipefail
+cd /wynton/group/pollen/yash/bulkatac/human
+module load CBI
+module load Sali
+module load bowtie2
+module load samtools
+module load bamutil
 
-SPECIES=${1:?Usage: 03_bowtie2_align.sh <species> <trimmed_fastq_dir> <bowtie2_index_prefix>}
-FASTQ_DIR=${2:?missing trimmed FASTQ directory}
-INDEX=${3:?missing Bowtie2 index prefix}
-THREADS=${NSLOTS:-1}
-
-INDEX=$(cd "$(dirname "$INDEX")" && pwd)/$(basename "$INDEX")
-cd "$FASTQ_DIR"
 ulimit -c unlimited
 
-find . -mindepth 1 -maxdepth 1 -type f -name "*trimmed_R1.fq" | sort -V | while read -r fname; do
+#### search current directory (no subdirectories) for file names ending with .fastq.gz and containing R1
+find . -mindepth 1 -maxdepth 1 -type f -name "*trimmed_R1.fq" | sort -V | while read fname; do
+    #### Strip file path (everything before last slash) off of file name
     fname="${fname##*/}"
+    #### Get prefix of filename (before R1)
     fnpre="${fname%R1*}"
+    #### Get suffix of filename (after R1)
     fnsuf="${fname##*R1}"
+    #### Create R2 file name
     fname2="${fnpre}R2${fnsuf}"
+    #### Create output file name prefix
     fnbase="${fname%*_t*.fq}"
+    #### before running BowTie2, check contents of variables
+    #echo "$fname $fname2 ${fnbase}_BowTie2.bam"
+    bowtie2 --very-sensitive -X 2000 -k 10 -p 30 -x /wynton/group/pollen/yash/bulkatac/latestrefhuman/Bowtie2_idx -1 "$fname" -2 "$fname2" | samtools view -q 30 -u - > "${fnbase}_BowTie2.bam"
+done
 
-    echo "[bowtie2] ${SPECIES}: ${fname} + ${fname2} -> ${fnbase}_BowTie2.bam"
-    bowtie2 --very-sensitive -X 2000 -k 10 -p "$THREADS" -x "$INDEX" \
-        -1 "$fname" -2 "$fname2" \
-      | samtools view -q 30 -u - > "${fnbase}_BowTie2.bam"
+
+
+##Sorting###########################################################
+
+#!/bin/bash           # the shell language when run outside of the job scheduler
+#                     # lines starting with #$ is an instruction to the job scheduler
+#$ -S /bin/bash       # the shell language when run via the job scheduler [IMPORTANT]
+#$ -cwd               # job should run in the current working directory
+#$ -j y               # STDERR and STDOUT should be joined
+#$ -l mem_free=256G     # job requires up to  GiB of RAM per slot
+#$ -l scratch=2G      # job requires up to 2 GiB of local /scratch space
+#$ -l h_rt=48:00:00   # job requires up to 48 hours of runtime
+
+cd /wynton/group/pollen/yash/bulkatac/human
+module load CBI
+module load Sali
+module load bowtie2
+module load samtools
+module load bamutil
+
+​
+#### sort bam by position for IGV
+​
+# Find all files matching the pattern "*BowTie2.bam" in the current directory
+find . -mindepth 1 -maxdepth 1 -type f -name "*BowTie2.bam" | while read -r file; do
+  # Sort each file individually and generate the output filename
+  output_file="${file%.*}_pos_sorted.bam"
+  samtools sort -o "$output_file" "$file"
+done
+​
+#### index position-sorted.bam for IGV
+​
+find . -mindepth 1 -maxdepth 1 -type f -name "*BowTie2_pos_sorted.bam" | while read -r file; do
+  
+samtools index "$file"
+done
+#### sort bam by read name for Genrich
+​
+find . -mindepth 1 -maxdepth 1 -type f -name "*BowTie2.bam" | while read -r file; do
+  # Sort each file individually and generate the output filename
+  output_file="${file%.*}_rname_sorted.bam"
+  samtools sort -n -o "$output_file" "$file"
 done
 
 
@@ -93,44 +117,37 @@ done
 
 ##Genrich peak calling####################################################################################
 
-#!/bin/bash
-#$ -S /bin/bash
-#$ -cwd
-#$ -j y
-#$ -l mem_free=256G
-#$ -l h_rt=72:00:00
-#
-# Step 5: Call ATAC-seq peaks with Genrich, jointly on each rep1/rep2 pair.
-#   -j  ATAC-seq mode
-#   -r  remove PCR duplicates
-#   -e chrM  exclude mitochondrial reads
-#   -q 0.05  q-value threshold
-#
-# Usage:  qsub 05_genrich_call_peaks.sh <bam_dir>
-#
-# Input : <bam_dir>/<sample>_rep1_BowTie2_rname_sorted.bam
-#         <bam_dir>/<sample>_rep2_BowTie2_rname_sorted.bam   (from step 4)
-# Output: <bam_dir>/<sample>_replicates_Genrich.narrowPeak
+#!/bin/bash           # the shell language when run outside of the job scheduler
+#                     # lines starting with #$ is an instruction to the job scheduler
+#$ -S /bin/bash       # the shell language when run via the job scheduler [IMPORTANT]
+#$ -cwd               # job should run in the current working directory
+#$ -j y               # STDERR and STDOUT should be joined
+#$ -l mem_free=256G     # job requires up to 1 GiB of RAM per slot
+#$ -l scratch=2G      # job requires up to 2 GiB of local /scratch space
+#$ -l h_rt=72:00:00   # job requires up to 72 hours of runtime
 
-set -euo pipefail
-
-BAM_DIR=${1:?Usage: 05_genrich_call_peaks.sh <bam_dir>}
-
-cd "$BAM_DIR"
-
-find . -mindepth 1 -maxdepth 1 -type f -name "*rep1_BowTie2_rname_sorted.bam" | sort -V | while read -r fname; do
+cd /wynton/group/pollen/yash/bulkatac/human
+module load CBI
+module load Sali
+module load bowtie2
+module load samtools
+module load bamutil
+conda activate genrich
+​
+#### search current directory (no subdirectories) for file names ending with rep1_BowTie2_rname_sorted.bam
+find . -mindepth 1 -maxdepth 1 -type f -name "*rep1_BowTie2_rname_sorted.bam" | sort -V | while read fname; do
+    #### Strip file path (everything before last slash) off of file name
     fname="${fname##*/}"
+    #### Get prefix of filename (before _rep)
     fnpre="${fname%_rep*}"
+    #### rep 2 file name
     fname2="${fnpre}_rep2_BowTie2_rname_sorted.bam"
+    #### Create output file name
     fnout="${fnpre}_replicates_Genrich.narrowPeak"
-
-    if [[ ! -f "$fname2" ]]; then
-        echo "[Genrich] WARNING: no rep2 for ${fnpre}, skipping" >&2
-        continue
-    fi
-    echo "[Genrich] ${fname},${fname2} -> ${fnout}"
-    Genrich -t "${fname},${fname2}" -o "$fnout" -j -r -e chrM -q 0.05 -v
-done
+    #### before running Genrich, check variables
+    #echo "$fname::$fname2 $fnout"
+    Genrich -t $fname,$fname2 -o $fnout -j -r -e chrM -q 0.05 -v
+done 
 
 
 
