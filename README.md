@@ -1,5 +1,5 @@
 # HAQER_Perturb-seq
-Software tools used for the study Interrogating the regulatory function of HAQERs during human cortical development.
+Software tools and example code used for the study Interrogating the regulatory function of HAQERs during human cortical development.
 
 We direct you to the code from different software repositories we used to analyze data from 10x single cell RNA-sequencing, bulk ATAC sequencing, and bulk H3K4me3 sequencing for human and rhesus.
 Our raw fastq data from 10x scRNA-seq, bulk ATAC-seq, bulk H3K4me3 CUT&Tag, and processed SNP genotyping data for demultiplexing for human samples are restricted and can be accessed for authorized use via dbGaP Study Accession: phs004522.v2.p1. 
