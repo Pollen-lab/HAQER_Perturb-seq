@@ -1,0 +1,48 @@
+#! /bin/bash
+#$ -e ./log
+#$ -o ./log
+#$ -cwd
+#$ -j y
+#$ -pe smp 4
+#$ -l mem_free=50G
+#$ -l h_rt=336:00:00
+#$ -l scratch=100G
+#$ -t 1-8:1
+           
+module load CBI cellranger/9.0.0
+    
+REF=/wynton/group/pollen/yash/ensemble_genomes/GRCh38_and_rhemac10
+JOB_DIR=/wynton/group/pollen/yash/lowmoischaqers/lmcombined_CBIcellranger
+FEATURE_REF=/wynton/group/pollen/yash/lowmoischaqers/lowmoischaqers_fb_ref.csv
+
+SGE_TASK_ID=`expr $SGE_TASK_ID - 1`
+
+SAMPLES=(1_2 3_4 5_6 7_8 9_10 11_12 13_14 15_16)
+SAMPLE="${SAMPLES[$SGE_TASK_ID]}"
+LIB=/wynton/group/pollen/yash/lowmoischaqers/lowmoischaqers_combined_libraries/$SAMPLE.csv
+
+echo $SGE_TASK_ID
+echo "Running cellranger"
+echo "Job directory: $JOB_DIR "
+echo "Sample: $SAMPLE "
+echo "Reference: $REF "
+echo "Feaure barcode: $FEATURE_REF "
+echo "Library file: $LIB "
+
+
+#run cellranger
+mkdir $JOB_DIR
+cd $JOB_DIR
+
+cellranger count --id=$SAMPLE \
+           --libraries=$LIB \
+           --transcriptome=$REF \
+           --feature-ref=$FEATURE_REF \
+           --create-bam=true \
+           --localcores=16 
+
+
+## End-of-job summary, if running as a job
+[[ -n "$JOB_ID" ]] && qstat -j "$JOB_ID"
+
+
