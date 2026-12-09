@@ -1,0 +1,2919 @@
+# Load required libraries
+library(data.table)
+library(SingleCellExperiment)
+library(zellkonverter)
+library(stringr)
+library(GSEABase)
+library(dreamlet)
+library(scater)
+library(zenith)
+library(knitr)
+library(kableExtra)
+library(scattermore)
+library(cowplot)
+library(ggplot2)
+library(qvalue)
+library(tidyverse)
+library(RColorBrewer)
+library(BiocParallel)
+library(DelayedArray)
+setAutoBlockSize(1e9)
+
+#Set number of cores.
+num_cores <- as.integer(Sys.getenv("NSLOTS", "1")) #script will get the number of cores to use from NSLOTS variable if you are submitting as a job or will use 1 if not
+
+
+#03/01/25 8.49pm 
+# Define the file path to res_proc saved from above process run on wynton dreamlet2 in dev2
+res_proc <- "/wynton/group/pollen/yash/lowmoischaqers/lmschaqerval_res_proc_SCVI.rds"
+
+# Load the Dreamlet results
+res_proc <- readRDS(res_proc)
+
+
+assayNames(res_proc)
+
+plotVoom(res_proc, ncol = 4)
+
+colData(res_proc)
+metadata(res_proc)
+str(colData(res_proc)$species_sgRNA)
+
+table(colData(res_proc)$species_sgRNA)  # Check unique combinations of species and sgRNA
+levels(colData(res_proc)$species_sgRNA)  # List factor levels
+levels(colData(res_proc)$species)  # List factor levels
+
+table(colData(res_proc)$species_sgRNA)  # Check unique combinations of species and sgRNA
+levels(colData(res_proc)$species_sgRNA)  # List factor levels
+
+colData(res_proc)$species_sgRNA <- factor(colData(res_proc)$species_sgRNA)
+colData(res_proc)$species <- factor(colData(res_proc)$species, levels = c("GRCh38", "rhemac10"))
+colData(res_proc)$sgRNA <- factor(colData(res_proc)$sgRNA)
+
+d_form <- ~ 0 + species_sgRNA + (1 | batch)  
+
+
+contrasts <- c(
+  c_hv_1_hs1537 = 'species_sgRNAGRCh38_1_hs1537 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_5_hs111 = 'species_sgRNAGRCh38_5_hs111 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_5_hs619 = 'species_sgRNAGRCh38_5_hs619 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_3_hs595 = 'species_sgRNAGRCh38_3_hs595 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_323_HAQER0202 = 'species_sgRNAGRCh38_323_HAQER0202 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_312_HAQER0297 = 'species_sgRNAGRCh38_312_HAQER0297 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_653_HAQER1191 = 'species_sgRNAGRCh38_653_HAQER1191 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_715_HAQER0473 = 'species_sgRNAGRCh38_715_HAQER0473 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_827_HAQER0223 = 'species_sgRNAGRCh38_827_HAQER0223 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_25_HAQER0346 = 'species_sgRNAGRCh38_25_HAQER0346 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_732_HAQER1049 = 'species_sgRNAGRCh38_732_HAQER1049 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_350_HAQER0622 = 'species_sgRNAGRCh38_350_HAQER0622 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_870_HAQER1235 = 'species_sgRNAGRCh38_870_HAQER1235 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_246_HAQER0074 = 'species_sgRNAGRCh38_246_HAQER0074 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_267_HAQER0710 = 'species_sgRNAGRCh38_267_HAQER0710 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_360_HAQER0090 = 'species_sgRNAGRCh38_360_HAQER0090 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_473_HAQER0994 = 'species_sgRNAGRCh38_473_HAQER0994 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_525_HAQER0307 = 'species_sgRNAGRCh38_525_HAQER0307 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_691_HAQER1193 = 'species_sgRNAGRCh38_691_HAQER1193 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_717_HAQER0473 = 'species_sgRNAGRCh38_717_HAQER0473 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_758_HAQER1402 = 'species_sgRNAGRCh38_758_HAQER1402 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_741_HAQER1049 = 'species_sgRNAGRCh38_741_HAQER1049 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  c_hv_907_HAQER0547 = 'species_sgRNAGRCh38_907_HAQER0547 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  
+  c_mv_1_hs1537    = 'species_sgRNArhemac10_1_hs1537 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_5_hs111     = 'species_sgRNArhemac10_5_hs111 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_5_hs619     = 'species_sgRNArhemac10_5_hs619 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_3_hs595     = 'species_sgRNArhemac10_3_hs595 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_323_HAQER0202 = 'species_sgRNArhemac10_323_HAQER0202 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_312_HAQER0297 = 'species_sgRNArhemac10_312_HAQER0297 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_653_HAQER1191 = 'species_sgRNArhemac10_653_HAQER1191 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_715_HAQER0473 = 'species_sgRNArhemac10_715_HAQER0473 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_827_HAQER0223 = 'species_sgRNArhemac10_827_HAQER0223 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_25_HAQER0346  = 'species_sgRNArhemac10_25_HAQER0346 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_732_HAQER1049 = 'species_sgRNArhemac10_732_HAQER1049 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_350_HAQER0622 = 'species_sgRNArhemac10_350_HAQER0622 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_870_HAQER1235 = 'species_sgRNArhemac10_870_HAQER1235 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_246_HAQER0074 = 'species_sgRNArhemac10_246_HAQER0074 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_267_HAQER0710 = 'species_sgRNArhemac10_267_HAQER0710 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_360_HAQER0090 = 'species_sgRNArhemac10_360_HAQER0090 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_473_HAQER0994 = 'species_sgRNArhemac10_473_HAQER0994 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_525_HAQER0307 = 'species_sgRNArhemac10_525_HAQER0307 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_691_HAQER1193 = 'species_sgRNArhemac10_691_HAQER1193 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_717_HAQER0473 = 'species_sgRNArhemac10_717_HAQER0473 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_758_HAQER1402 = 'species_sgRNArhemac10_758_HAQER1402 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_741_HAQER1049 = 'species_sgRNArhemac10_741_HAQER1049 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  c_mv_907_HAQER0547 = 'species_sgRNArhemac10_907_HAQER0547 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  
+  cmvh_v_hs1537    = '(species_sgRNArhemac10_1_hs1537 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_1_hs1537 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_hs111     = '(species_sgRNArhemac10_5_hs111 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_5_hs111 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_hs619     = '(species_sgRNArhemac10_5_hs619 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_5_hs619 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_hs595     = '(species_sgRNArhemac10_3_hs595 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_3_hs595 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_HAQER0202 = '(species_sgRNArhemac10_323_HAQER0202 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_323_HAQER0202 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_HAQER0297 = '(species_sgRNArhemac10_312_HAQER0297 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_312_HAQER0297 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_HAQER1191 = '(species_sgRNArhemac10_653_HAQER1191 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_653_HAQER1191 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_HAQER0473_1 = '(species_sgRNArhemac10_715_HAQER0473 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_715_HAQER0473 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_HAQER0223 = '(species_sgRNArhemac10_827_HAQER0223 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_827_HAQER0223 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_HAQER0346 = '(species_sgRNArhemac10_25_HAQER0346 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_25_HAQER0346 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_HAQER1049 = '(species_sgRNArhemac10_732_HAQER1049 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_732_HAQER1049 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_HAQER0622 = '(species_sgRNArhemac10_350_HAQER0622 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_350_HAQER0622 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_HAQER1235 = '(species_sgRNArhemac10_870_HAQER1235 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_870_HAQER1235 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_HAQER0074 = '(species_sgRNArhemac10_246_HAQER0074 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_246_HAQER0074 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_HAQER0710 = '(species_sgRNArhemac10_267_HAQER0710 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_267_HAQER0710 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_HAQER0090 = '(species_sgRNArhemac10_360_HAQER0090 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_360_HAQER0090 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_HAQER0994 = '(species_sgRNArhemac10_473_HAQER0994 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_473_HAQER0994 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_HAQER0307 = '(species_sgRNArhemac10_525_HAQER0307 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_525_HAQER0307 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_HAQER1193 = '(species_sgRNArhemac10_691_HAQER1193 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_691_HAQER1193 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_HAQER0473_2 = '(species_sgRNArhemac10_717_HAQER0473 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_717_HAQER0473 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_HAQER1402 = '(species_sgRNArhemac10_758_HAQER1402 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_758_HAQER1402 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_HAQER1049_2 = '(species_sgRNArhemac10_741_HAQER1049 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_741_HAQER1049 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)',
+  
+  cmvh_v_HAQER0547 = '(species_sgRNArhemac10_907_HAQER0547 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3) - (species_sgRNAGRCh38_907_HAQER0547 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3)'
+)
+  
+
+# dreamlet
+res_dl = dreamlet(res_proc, 
+                  d_form, 
+                  contrasts=contrasts, 
+                  BPPARAM = SnowParam(num_cores, type = "SOCK"))
+
+res_dl 
+
+
+# Save the variance partitioning results
+saveRDS(res_dl, "/wynton/group/pollen/yash/lowmoischaqers/Dreamlet_val_HM_res_dl_HMDifferentClusters_SCVI_Marchv3.rds")
+
+
+
+
+#03/23/25 3.23pm
+res_dl <- readRDS("/wynton/group/pollen/yash/lowmoischaqers/Dreamlet_val_HM_res_dl_HMDifferentClusters_SCVI_Marchv3.rds")
+
+res_dl
+
+
+coefNames(res_dl)
+
+
+#####09/11/25 res_dl_validation 
+res_dl_val <- readRDS("/wynton/group/pollen/yash/lowmoischaqers/Dreamlet_val_HM_res_dl_HMDifferentClusters_SCVI_Marchv3.rds")
+
+
+coefNames(res_dl_val)
+
+###########07/15/25 adding to res_dl
+
+contrasts <- c(
+  c_hv_870_HAQER1235 =
+    'species_sgRNAGRCh38_870_HAQER1235 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  
+  c_hv_866_HAQER1235 =
+    'species_sgRNAGRCh38_866_HAQER1235 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3',
+  
+  c_mv_870_HAQER1235 =
+    'species_sgRNArhemac10_870_HAQER1235 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  
+  c_mv_866_HAQER1235 =
+    'species_sgRNArhemac10_866_HAQER1235 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3',
+  
+  c_hvm_v_hs1537 =
+    '(species_sgRNAGRCh38_1_hs1537 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3) - (species_sgRNArhemac10_1_hs1537 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3)',
+  
+  c_hvm_v_hs111 =
+    '(species_sgRNAGRCh38_5_hs111 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3) - (species_sgRNArhemac10_5_hs111 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3)',
+  
+  c_hvm_v_hs619 =
+    '(species_sgRNAGRCh38_5_hs619 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3) - (species_sgRNArhemac10_5_hs619 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3)',
+  
+  c_hvm_v_hs595 =
+    '(species_sgRNAGRCh38_3_hs595 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3) - (species_sgRNArhemac10_3_hs595 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3)',
+  
+  c_hvm_v_NTC =
+    '((species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3) - ((species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3)'
+)
+
+
+# dreamlet
+res_dl_july = dreamlet(res_proc, 
+                  d_form, 
+                  contrasts=contrasts, 
+                  BPPARAM = SnowParam(num_cores, type = "SOCK"))
+
+res_dl_july 
+
+
+# Save the variance partitioning results
+saveRDS(res_dl_july, "/wynton/group/pollen/yash/lowmoischaqers/Dreamlet_val_HM_res_dl_SCVI_July.rds")
+
+
+coefNames(res_dl_july)
+
+res_dl_july = readRDS("/wynton/group/pollen/yash/lowmoischaqers/Dreamlet_val_HM_res_dl_SCVI_July.rds")
+
+#########07/15/25 plotting new contrasts
+
+coefNames(res_dl_july)
+
+
+##########
+
+coefNames(res_dl)
+
+library(dplyr)
+library(ggplot2)
+
+# Specify parameters
+coef_name <- "c_hv_350_HAQER0622"
+gene_name <- "TMEM158"
+
+# extract the table
+res <- topTable(res_dl, coef = coef_name, number = Inf)
+
+# convert to data frame
+res_df <- as.data.frame(res)
+
+# filter for gene of interest
+gene_res <- res_df %>% filter(ID == gene_name)
+
+# keep only clusters 0, 1, and 2
+gene_res <- gene_res %>% filter(assay %in% c(0))
+
+print(gene_res)
+
+# Add a significance label column
+gene_res <- gene_res %>%
+  mutate(
+    significance = ifelse(P.Value < 0.05, "*", "")
+  )
+
+# Create dynamic title
+plot_title <- sprintf("%s targeting vs. NTC (%s)", gene_name, coef_name)
+
+# Generate plot and save it as object
+p <- ggplot(gene_res, aes(x = factor(assay), y = logFC, fill = logFC < 0)) +
+  geom_col(width = 0.6, color = "black") +
+  # Add p-value text
+  geom_text(
+    aes(label = sprintf("p = %.2e", P.Value)),
+    vjust = -1.0, size = 4
+  ) +
+  # Add stars for significance
+  geom_text(
+    aes(label = significance),
+    vjust = -2.5, size = 8, color = "black", fontface = "bold"
+  ) +
+  scale_fill_manual(
+    values = c(
+      "TRUE" = "#FF9933",    # downregulated = orange
+      "FALSE" = "#d9b38c"    # upregulated = blue
+    ),
+    labels = c("Downregulated", "Upregulated"),
+    name = "Direction"
+  ) +
+  labs(
+    x = "Cluster",
+    y = "Estimated log2 Fold Change",
+    title = plot_title
+  ) +
+  theme_classic(base_size = 14)
+
+# Print the plot
+print(p)
+
+filename <- paste0("/wynton/home/pollenlab/yabeykoon/HAQ_figs/", gene_name, "_", coef_name, "_plot.svg")
+
+ggsave(filename, plot = p,
+       width = 6, height = 4, dpi = 300, device = "svg")
+
+cat("✅ Plot saved to:\n", filename, "\n")
+
+#######################
+#########################07/07/25 4pm multiple sgRNAs
+
+coefNames(res_dl)
+
+library(dplyr)
+library(ggplot2)
+
+# Specify parameters
+gene_name <- "CHL1"
+coefs <- c("c_hv_312_HAQER0297")
+
+# Loop through coefficients and extract results
+gene_list <- lapply(coefs, function(coef_name) {
+  
+  # Extract table for this sgRNA
+  res <- topTable(res_dl, coef = coef_name, number = Inf)
+  res_df <- as.data.frame(res)
+  
+  # Filter for gene of interest
+  gene_res <- res_df %>% 
+    filter(ID == gene_name) %>%
+    filter(assay %in% c(0,1,2,3)) %>%      # Keep clusters of interest
+    mutate(
+      sgRNA = coef_name,
+      significance = ifelse(P.Value < 0.05, "*", "")
+    )
+  
+  return(gene_res)
+})
+
+# Combine all sgRNA data into one table
+gene_combined <- bind_rows(gene_list)
+
+print(gene_combined)
+
+
+# Create a dynamic title
+plot_title <- sprintf(
+  "%s targeting vs. NTC\n(%s, %s)",
+  gene_name,
+  coefs[1],
+  coefs[2]
+)
+
+# Plot
+p <- ggplot(
+  gene_combined,
+  aes(x = factor(assay), y = logFC, fill = logFC < 0)
+) +
+  geom_col(
+    position = position_dodge(width = 0.8),
+    color = "black",
+    width = 0.6,
+    aes(group = sgRNA)
+  ) +
+  geom_text(
+    aes(
+      label = sprintf("p = %.2e", P.Value),
+      group = sgRNA
+    ),
+    vjust = -0.8,
+    size = 4,
+    position = position_dodge(width = 0.8)
+  ) +
+  geom_text(
+    aes(
+      label = significance,
+      group = sgRNA
+    ),
+    vjust = -2,
+    size = 8,
+    color = "black",
+    fontface = "bold",
+    position = position_dodge(width = 0.8)
+  ) +
+  facet_wrap(~ sgRNA, ncol = 2, scales = "free_x") +
+  scale_fill_manual(
+    values = c(
+      "TRUE" = "#FF9933",    # downregulated = orange
+      "FALSE" = "#d9b38c"    # upregulated = tan
+    ),
+    labels = c("Upregulated", "Downregulated"),
+    name = "Direction"
+  ) +
+  labs(
+    x = "Cluster",
+    y = "Estimated log2 Fold Change",
+    title = plot_title
+  ) +
+  theme_classic(base_size = 14)
+
+# Print the plot
+print(p)
+
+# Save
+filename <- paste0(
+  "/wynton/home/pollenlab/yabeykoon/HAQ_figs/",
+  gene_name, "_multi_sgRNA_plot.svg"
+)
+
+ggsave(
+  filename,
+  plot = p,
+  width = 8,
+  height = 4,
+  dpi = 300,
+  device = "svg"
+)
+
+cat("✅ Plot saved to:\n", filename, "\n")
+
+
+
+###08/17/25
+
+########################07/21/25 plotting cluster specific 
+library(dplyr)
+library(ggplot2)
+
+coefNames(res_dl)
+coefNames(res_dl_july)
+
+
+# Specify parameters
+gene_name <- "PIAS4"
+coefs <- c("c_hv_870_HAQER1235")
+
+# Loop through coefficients and extract results
+gene_list <- lapply(coefs, function(coef_name) {
+  
+  # Extract table for this sgRNA
+  res <- topTable(res_dl, coef = coef_name, number = Inf)
+  res_df <- as.data.frame(res)
+  
+  # Filter for gene of interest
+  gene_res <- res_df %>% 
+    filter(ID == gene_name) %>%
+    filter(assay %in% c(0,1,2,3)) %>%      # Keep clusters of interest
+    mutate(
+      sgRNA = coef_name,
+      significance = ifelse(P.Value < 0.05, "*", "")
+    )
+  
+  return(gene_res)
+})
+
+# Combine all sgRNA data into one table
+gene_combined <- bind_rows(gene_list)
+
+print(gene_combined)
+
+
+# Create a dynamic title
+plot_title <- sprintf(
+  "%s targeting vs. NTC\n(%s, %s)",
+  gene_name,
+  coefs[1],
+  coefs[2]
+)
+
+# Plot
+p <- ggplot(
+  gene_combined,
+  aes(x = factor(assay), y = logFC, fill = factor(assay))
+) +
+  geom_col(
+    position = position_dodge(width = 0.6),
+    color = "#FF9933",
+    width = 0.4,
+    aes(group = sgRNA),
+    size = 1.5
+  ) +
+  geom_hline(
+    yintercept = 0,
+    color = "black",
+    linetype = "dashed",
+    linewidth = 1
+  ) +
+  geom_text(
+    aes(
+      label = significance,
+      group = sgRNA
+    ),
+    vjust = -2,
+    size = 8,
+    color = "black",
+    fontface = "bold",
+    family = "Arial",
+    position = position_dodge(width = 0.6)
+  ) +
+  geom_text(
+    aes(
+      label = sprintf("p = %.2e", P.Value),
+      group = sgRNA
+    ),
+    vjust = -0.8,
+    size = 4,
+    family = "Arial",
+    position = position_dodge(width = 0.6)
+  ) +
+  facet_wrap(~ sgRNA, ncol = 2, scales = "free_x") +
+  scale_fill_manual(
+    values = c(
+      "0" = "#66C6A1",
+      "1" = "#D18042",
+      "2" = "#AAA7CC",
+      "3" = "#E79EC5"
+    )
+  ) +
+  theme_classic(base_size = 14, base_family = "Arial") +
+  theme(
+    axis.title = element_blank(),
+    axis.text.x = element_blank(),
+    axis.ticks.x = element_blank(),
+    strip.text = element_blank(),
+    legend.position = "none",
+    plot.title = element_blank(),
+    panel.spacing = unit(0.3, "lines")  # tighten facets
+  )
+
+# Save compact version (narrower width)
+filename <- paste0(
+  "/wynton/home/pollenlab/yabeykoon/HAQ_figs/New_figs/",
+  gene_name, "_multi_sgRNA_validation_human_sep17_870.svg"
+)
+
+# Print the plot
+print(p)
+
+ggsave(
+  filename,
+  plot = p,
+  width = 5.5,   # make narrower
+  height = 4,
+  dpi = 300,
+  device = "svg"
+)
+
+cat("✅ Compact plot saved to:\n", filename, "\n")
+
+###################
+
+
+
+
+########07/22/25 Generating macaque plots for positive ctrls and conserved sgRNAs
+
+library(dplyr)
+library(ggplot2)
+
+coefNames(res_dl)
+coefNames(res_dl_july)
+
+
+# Specify parameters
+gene_name <- "PIAS4"
+coefs <- c("c_mv_870_HAQER1235")
+
+# Loop through coefficients and extract results
+gene_list <- lapply(coefs, function(coef_name) {
+  
+  # Extract table for this sgRNA
+  res <- topTable(res_dl, coef = coef_name, number = Inf)
+  res_df <- as.data.frame(res)
+  
+  # Filter for gene of interest
+  gene_res <- res_df %>% 
+    filter(ID == gene_name) %>%
+    filter(assay %in% c(0,1,2,3)) %>%      # Keep clusters of interest
+    mutate(
+      sgRNA = coef_name,
+      significance = ifelse(P.Value < 0.05, "*", "")
+    )
+  
+  return(gene_res)
+})
+
+# Combine all sgRNA data into one table
+gene_combined <- bind_rows(gene_list)
+
+print(gene_combined)
+
+
+# Create a dynamic title
+plot_title <- sprintf(
+  "%s targeting vs. NTC\n(%s, %s)",
+  gene_name,
+  coefs[1],
+  coefs[2]
+)
+
+# Plot
+p <- ggplot(
+  gene_combined,
+  aes(x = factor(assay), y = logFC, fill = factor(assay))
+) +
+  geom_col(
+    position = position_dodge(width = 0.6),
+    color = "#2E5989",
+    width = 0.4,
+    aes(group = sgRNA),
+    size = 1.5
+  ) +
+  geom_hline(
+    yintercept = 0,
+    color = "black",
+    linetype = "dashed",
+    linewidth = 1
+  ) +
+  geom_text(
+    aes(
+      label = significance,
+      group = sgRNA
+    ),
+    vjust = -2,
+    size = 8,
+    color = "black",
+    fontface = "bold",
+    family = "Arial",
+    position = position_dodge(width = 0.6)
+  ) +
+  geom_text(
+    aes(
+      label = sprintf("p = %.2e", P.Value),
+      group = sgRNA
+    ),
+    vjust = -0.8,
+    size = 4,
+    family = "Arial",
+    position = position_dodge(width = 0.6)
+  ) +
+  facet_wrap(~ sgRNA, ncol = 2, scales = "free_x") +
+  scale_fill_manual(
+    values = c(
+      "0" = "#66C6A1",
+      "1" = "#D18042",
+      "2" = "#AAA7CC",
+      "3" = "#E79EC5"
+    )
+  ) +
+  theme_classic(base_size = 14, base_family = "Arial") +
+  theme(
+    axis.title = element_blank(),
+    axis.text.x = element_blank(),
+    axis.ticks.x = element_blank(),
+    strip.text = element_blank(),
+    legend.position = "none",
+    plot.title = element_blank(),
+    panel.spacing = unit(0.3, "lines")  # tighten facets
+  )
+
+# Save compact version (narrower width)
+filename <- paste0(
+  "/wynton/home/pollenlab/yabeykoon/HAQ_figs/New_figs/",
+  gene_name, "_multi_sgRNA_validation_macaque_sep17_870.svg"
+)
+
+# Print the plot
+print(p)
+
+ggsave(
+  filename,
+  plot = p,
+  width = 5.5,   # make narrower
+  height = 4,
+  dpi = 300,
+  device = "svg"
+)
+
+cat("✅ Compact plot saved to:\n", filename, "\n")
+
+############08/19/25 Human and macaque conserved sgRNA Dreamlet p
+
+
+
+library(dplyr)
+library(ggplot2)
+
+# --- Set which DE result objects to use ---
+# If you only have one object, set both to it (e.g., res_human <- res_mac <- res_dl)
+res_human <- res_mac <- res_dl       
+
+# --- Params ---
+gene_name <- "ANKRD10"
+coef_human   <- "c_hv_715_HAQER0473"   # human coef name
+coef_macaque <- "c_mv_715_HAQER0473"   # macaque coef name (same label, different object)
+target_assays <- c(0,1,2,3)
+
+# --- Helper to extract one species table ---
+extract_species <- function(res_obj, coef_name, species_label){
+  as.data.frame(topTable(res_obj, coef = coef_name, number = Inf)) %>%
+    filter(ID == gene_name, assay %in% target_assays) %>%
+    mutate(
+      sgRNA = coef_name,
+      species = species_label,
+      significance = ifelse(P.Value < 0.05, "*", "")
+    )
+}
+
+# --- Build combined table ---
+human_df   <- extract_species(res_human, coef_human,   "Human")
+macaque_df <- extract_species(res_mac,   coef_macaque, "Macaque")
+gene_combined <- bind_rows(human_df, macaque_df)
+
+# --- Plot: outline encodes species (orange=Human, blue=Macaque) ---
+pd <- position_dodge2(width = 0.65, padding = 0.15, preserve = "single")
+
+p <- ggplot(
+  gene_combined,
+  aes(x = factor(assay), y = logFC, fill = factor(assay),
+      group = interaction(sgRNA, species), color = species)
+) +
+  geom_col(
+    position = pd,
+    width = 0.45,
+    size = 1.5
+  ) +
+  # zero line
+  geom_hline(yintercept = 0, color = "black", linetype = "dashed", linewidth = 1) +
+  # significance star
+  geom_text(
+    aes(label = ifelse(P.Value < 0.05, "*", "n.s.")),
+    vjust = -1.8, size = 4, position = pd, color = "black", fontface = "bold"
+  ) +
+  # p-values
+  geom_text(
+    aes(label = sprintf("p = %.2e", P.Value)),
+    vjust = -0.6, size = 3, position = pd, color = "black"
+  ) +
+  # optional facet by sgRNA (keeps your current look, even if it's one coef)
+  facet_wrap(~ sgRNA, ncol = 1, scales = "free_x") +
+  # cluster fills (same as your palette)
+  scale_fill_manual(
+    values = c(
+      "0" = "#66C6A1",
+      "1" = "#D18042",
+      "2" = "#AAA7CC",
+      "3" = "#E79EC5"
+    ),
+    name = "Cluster"
+  ) +
+  # species outlines
+  scale_color_manual(
+    values = c(Human = "#FF9933", Macaque = "#2E5989"),
+    guide = "none"   # hide outline legend (keep clean); remove if you want it
+  ) +
+  coord_cartesian(clip = "off") +
+  theme_classic(base_size = 14, base_family = "Arial") +
+  theme(
+    axis.title = element_blank(),
+    axis.text.x = element_blank(),
+    axis.ticks.x = element_blank(),
+    strip.text = element_blank(),     # hide facet strips if you prefer the super-clean panel
+    legend.position = "none",
+    plot.title = element_blank(),
+    panel.spacing = unit(0.3, "lines")
+  )
+
+print(p)
+
+# Save
+outfile <- file.path("/wynton/home/pollenlab/yabeykoon/HAQ_figs",
+                     paste0(gene_name, "_human_macaque_outline_combined.svg"))
+ggsave(outfile, plot = p, width = 5.5, height = 4, dpi = 300, device = "svg")
+cat("✅ Saved to:\n", outfile, "\n")
+
+
+
+
+################08/19/25 2pm
+library(dplyr)
+library(ggplot2)
+coefNames(res_dl)
+coefNames(res_dl_july)
+
+# --- Set which DE result objects to use ---
+res_human <- res_mac <- res_dl
+
+gene_name     <- "PIAS4"
+coef_human    <- "c_hv_870_HAQER1235"
+coef_macaque  <- "c_mv_870_HAQER1235"
+target_assays <- c(0, 1, 2, 3)
+
+extract_one <- function(res_obj, coef_name, species_label){
+  as.data.frame(topTable(res_obj, coef = coef_name, number = Inf)) %>%
+    filter(ID == gene_name, assay %in% target_assays) %>%
+    mutate(
+      coef   = coef_name,
+      species = species_label,
+      significance = ifelse(P.Value < 0.05, "*", "n.s.")
+    )
+}
+
+human_df   <- extract_one(res_human, coef_human,   "Human")
+macaque_df <- extract_one(res_mac,   coef_macaque, "Macaque")
+gene_combined <- bind_rows(human_df, macaque_df)
+
+pd <- position_dodge2(width = 0.65, padding = 0.15, preserve = "single")
+
+p <- ggplot(
+  gene_combined,
+  aes(x = factor(assay), y = logFC, fill = factor(assay),
+      group = interaction(coef, species), color = species)
+) +
+  geom_col(position = pd, width = 0.45, size = 1.5) +
+  geom_hline(yintercept = 0, linetype = "dashed", linewidth = 1) +
+  geom_text(aes(label = significance), vjust = -1.8, size = 4,
+            position = pd, color = "black", fontface = "bold") +
+  geom_text(aes(label = sprintf("p = %.2e", P.Value)), vjust = -0.6, size = 3,
+            position = pd, color = "black") +
+  facet_wrap(~ species, ncol = 2) +   # <-- facet by species side-by-side
+  scale_fill_manual(
+    values = c("0"="#66C6A1","1"="#D18042","2"="#AAA7CC","3"="#E79EC5"),
+    name = "Cluster"
+  ) +
+  scale_color_manual(values = c(Human="#FF9933", Macaque="#2E5989"), guide = "none") +
+  coord_cartesian(clip = "off") +
+  theme_classic(base_size = 14, base_family = "Arial") +
+  theme(
+    axis.title = element_blank(),
+    axis.text.x = element_blank(),
+    axis.ticks.x = element_blank(),
+    strip.text = element_text(size = 14, face = "bold"),
+    legend.position = "none",
+    panel.spacing = unit(0.8, "lines")
+  )
+
+print(p)
+
+ggsave(
+  file.path("/wynton/home/pollenlab/yabeykoon/HAQ_figs",
+            paste0(gene_name, "_human_vs_macaque_side_by_side.svg")),
+  plot = p, width = 7.5, height = 4, dpi = 300, device = "svg"
+)
+
+
+
+
+#########################
+######07/10/25 sctterplot between HAQER0297 and 0202
+
+library(dplyr)
+library(ggplot2)
+library(ggrepel)
+
+# Step 1: Get DE results for cluster 1
+res_0202 <- topTable(res_dl[["1"]], coef = "c_hv_323_HAQER0202", number = Inf)
+res_0297 <- topTable(res_dl[["1"]], coef = "c_hv_312_HAQER0297", number = Inf)
+
+# Step 2: Add gene names
+res_0202$gene <- rownames(res_0202)
+res_0297$gene <- rownames(res_0297)
+
+# Step 3: Merge
+merged <- merge(res_0202, res_0297, by = "gene", suffixes = c("_0202", "_0297"))
+
+# Step 4: Apply filters
+filtered <- merged %>%
+  filter(
+    adj.P.Val_0202 < 0.05 | adj.P.Val_0297 < 0.05,
+    abs(logFC_0202) > 0.05 | abs(logFC_0297) > 0.05
+  )
+
+cat("Genes passing filter: ", nrow(filtered), "\n")
+
+# Step 5: Classify direction
+filtered$direction <- ifelse(
+  filtered$logFC_0202 > 0 & filtered$logFC_0297 > 0, "Up in both",
+  ifelse(filtered$logFC_0202 < 0 & filtered$logFC_0297 < 0, "Down in both", "Discordant")
+)
+
+# Step 6: Correlation
+cor_test <- cor.test(filtered$logFC_0202, filtered$logFC_0297)
+cor_label <- sprintf("Pearson r = %.3f\np = %.3g", cor_test$estimate, cor_test$p.value)
+
+# Step 7:=
+filtered$label <- filtered$gene
+
+# Step 8: Plot
+p <- ggplot(filtered, aes(x = logFC_0202, y = logFC_0297, color = direction)) +
+  geom_point(alpha = 0.7, size = 1) +
+  geom_smooth(method = "lm", se = FALSE, color = "black", linetype = "dashed") +
+  geom_text_repel(aes(label = label), size = 3, max.overlaps = 20) +
+  annotate("text",
+           x = min(filtered$logFC_0202),
+           y = max(filtered$logFC_0297),
+           label = cor_label,
+           hjust = 0,
+           size = 4) +
+  scale_color_manual(values = c(
+    "Up in both" = "red",
+    "Down in both" = "blue",
+    "Discordant" = "grey70"
+  )) +
+  theme_classic(base_size = 14) +
+  labs(
+    title = "Shared direction of regulation (Cluster 1)_Human",
+    subtitle = "Filtered: adj.P.Val < 0.05 (either), |logFC| > 0.5, AveExpr > 2",
+    x = "log2 FC (323_HAQER0202)",
+    y = "log2 FC (312_HAQER0297)",
+    color = "Direction"
+  )
+
+print(p)
+
+# Save
+ggsave("scatter_comparison_plot.svg", plot = p, width = 6, height = 6, device = "svg")
+
+# Step 9: Export genes
+write.csv(filtered, "filtered_genes.csv", row.names = FALSE)
+
+
+#############07/10/25
+# Step 10: Export lists of genes
+
+# Up in both
+up_genes <- filtered %>% filter(direction == "Up in both") %>% pull(gene)
+writeLines(up_genes, "upregulated_genes.txt")
+
+# Down in both
+down_genes <- filtered %>% filter(direction == "Down in both") %>% pull(gene)
+writeLines(down_genes, "downregulated_genes.txt")
+
+# Discordant
+discordant_genes <- filtered %>% filter(direction == "Discordant") %>% pull(gene)
+writeLines(discordant_genes, "discordant_genes.txt")
+
+# Summary
+cat("\nUp in both:", length(up_genes))
+cat("\nDown in both:", length(down_genes))
+cat("\nDiscordant:", length(discordant_genes), "\n")
+
+cat(paste(up_genes, collapse = ","), "\n")
+cat(paste(down_genes, collapse = ","), "\n")
+cat(paste(discordant_genes, collapse = ","), "\n")
+
+
+#######testing the significance of scatter 
+
+# Load libraries
+library(dplyr)
+library(ggplot2)
+
+# ============================
+# STEP 1 - Get DE results
+# ============================
+
+# Extract DE results for cluster 1
+res_0202 <- topTable(res_dl[["1"]], coef = "c_hv_323_HAQER0202", number = Inf)
+res_0297 <- topTable(res_dl[["1"]], coef = "c_hv_312_HAQER0297", number = Inf)
+
+# Add gene names
+res_0202$gene <- rownames(res_0202)
+res_0297$gene <- rownames(res_0297)
+
+# ============================
+# STEP 2 - Merge all genes
+# ============================
+
+merged <- merge(
+  res_0202[, c("gene", "logFC", "adj.P.Val")],
+  res_0297[, c("gene", "logFC", "adj.P.Val")],
+  by = "gene",
+  suffixes = c("_0202", "_0297")
+)
+
+cat("Genes in merged DE table:", nrow(merged), "\n")
+
+# ============================
+# STEP 3 - Classify Direction
+# ============================
+
+merged$direction <- ifelse(
+  merged$logFC_0202 > 0 & merged$logFC_0297 > 0, "Up in both",
+  ifelse(merged$logFC_0202 < 0 & merged$logFC_0297 < 0, "Down in both", "Discordant")
+)
+
+table(merged$direction)
+
+# ============================
+# STEP 4 - Correlation
+# ============================
+
+cor_test <- cor.test(merged$logFC_0202, merged$logFC_0297)
+cor_label <- sprintf("Pearson r = %.3f\np = %.3g", cor_test$estimate, cor_test$p.value)
+
+cat("Correlation:\n")
+print(cor_test)
+
+# ============================
+# STEP 5 - Plot
+# ============================
+
+p <- ggplot(merged, aes(x = logFC_0202, y = logFC_0297, color = direction)) +
+  geom_point(alpha = 0.5, size = 1.2) +
+  geom_smooth(method = "lm", se = FALSE, color = "black", linetype = "dashed") +
+  annotate(
+    "text",
+    x = min(merged$logFC_0202, na.rm = TRUE),
+    y = max(merged$logFC_0297, na.rm = TRUE),
+    label = cor_label,
+    hjust = 0,
+    size = 4
+  ) +
+  scale_color_manual(values = c(
+    "Up in both" = "red",
+    "Down in both" = "blue",
+    "Discordant" = "grey70"
+  )) +
+  labs(
+    title = "Scatter of log2 Fold-Changes (All Genes)",
+    subtitle = "Cluster 1 - c_hv_323_HAQER0202 vs c_hv_312_HAQER0297",
+    x = "log2 FC (c_hv_323_HAQER0202)",
+    y = "log2 FC (c_hv_312_HAQER0297)",
+    color = "Direction"
+  ) +
+  theme_classic(base_size = 14)
+
+print(p)
+
+
+
+p <- ggplot(merged, aes(x = logFC_0202, y = logFC_0297, color = direction)) +
+  geom_point(alpha = 0.5, size = 1.2) +
+  geom_abline(slope = 1, intercept = 0, color = "gray", linetype = "dashed") +   # diagonal line
+  geom_smooth(method = "lm", se = FALSE, color = "black", linetype = "solid") +  # regression line
+  annotate(
+    "text",
+    x = min(merged$logFC_0202, na.rm = TRUE),
+    y = max(merged$logFC_0297, na.rm = TRUE),
+    label = cor_label,
+    hjust = 0,
+    size = 4
+  ) +
+  scale_color_manual(values = c(
+    "Up in both" = "red",
+    "Down in both" = "blue",
+    "Discordant" = "grey70"
+  )) +
+  labs(
+    title = "Scatter of log2 Fold-Changes (All Genes)",
+    subtitle = "Cluster 1 - c_hv_323_HAQER0202 vs c_hv_312_HAQER0297",
+    x = "log2 FC (c_hv_323_HAQER0202)",
+    y = "log2 FC (c_hv_312_HAQER0297)",
+    color = "Direction"
+  ) +
+  theme_classic(base_size = 14)
+
+# Optionally save
+ggsave("scatter_all_genes.svg", plot = p, width = 6, height = 6, device = "svg")
+
+
+#########using macaque as control
+
+library(dplyr)
+library(ggplot2)
+library(ggrepel)
+
+# Step 1: Get DE results for cluster 1
+res_0202 <- topTable(res_dl[["1"]], coef = "c_mv_323_HAQER0202", number = Inf)
+res_0297 <- topTable(res_dl[["1"]], coef = "c_mv_312_HAQER0297", number = Inf)
+
+# Step 2: Add gene names
+res_0202$gene <- rownames(res_0202)
+res_0297$gene <- rownames(res_0297)
+
+# Step 3: Merge
+merged <- merge(res_0202, res_0297, by = "gene", suffixes = c("_0202", "_0297"))
+
+# Step 4: Apply filters
+filtered <- merged %>%
+  filter(
+    adj.P.Val_0202 < 0.05 | adj.P.Val_0297 < 0.05,
+    abs(logFC_0202) > 0.05 | abs(logFC_0297) > 0.05
+  )
+
+cat("Genes passing filter: ", nrow(filtered), "\n")
+
+# Step 5: Classify direction
+filtered$direction <- ifelse(
+  filtered$logFC_0202 > 0 & filtered$logFC_0297 > 0, "Up in both",
+  ifelse(filtered$logFC_0202 < 0 & filtered$logFC_0297 < 0, "Down in both", "Discordant")
+)
+
+# Step 6: Correlation
+cor_test <- cor.test(filtered$logFC_0202, filtered$logFC_0297)
+cor_label <- sprintf("Pearson r = %.3f\np = %.3g", cor_test$estimate, cor_test$p.value)
+
+# Step 7:=
+filtered$label <- filtered$gene
+
+# Step 8: Plot
+p <- ggplot(filtered, aes(x = logFC_0202, y = logFC_0297, color = direction)) +
+  geom_point(alpha = 0.7, size = 1) +
+  geom_smooth(method = "lm", se = FALSE, color = "black", linetype = "dashed") +
+  geom_text_repel(aes(label = label), size = 3, max.overlaps = 20) +
+  annotate("text",
+           x = min(filtered$logFC_0202),
+           y = max(filtered$logFC_0297),
+           label = cor_label,
+           hjust = 0,
+           size = 4) +
+  scale_color_manual(values = c(
+    "Up in both" = "red",
+    "Down in both" = "blue",
+    "Discordant" = "grey70"
+  )) +
+  coord_cartesian(xlim = c(-3, 3), ylim = c(-3, 3)) +
+  theme_classic(base_size = 14) +
+  labs(
+    title = "Shared direction of regulation (Cluster 1)_macaque_control",
+    subtitle = "Filtered: adj.P.Val < 0.05 (either), |logFC| > 0.05",
+    x = "log2 FC (323_HAQER0202)",
+    y = "log2 FC (312_HAQER0297)",
+    color = "Direction"
+  )
+
+print(p)
+
+# Save
+ggsave("scatter_comparison_plot_macaque.svg", plot = p, width = 6, height = 6, device = "svg")
+
+# Step 9: Export genes
+write.csv(filtered, "filtered_genes.csv", row.names = FALSE)
+
+
+#############07/10/25
+# Step 10: Export lists of genes
+
+# Up in both
+up_genes <- filtered %>% filter(direction == "Up in both") %>% pull(gene)
+writeLines(up_genes, "upregulated_genes.txt")
+
+# Down in both
+down_genes <- filtered %>% filter(direction == "Down in both") %>% pull(gene)
+writeLines(down_genes, "downregulated_genes.txt")
+
+# Discordant
+discordant_genes <- filtered %>% filter(direction == "Discordant") %>% pull(gene)
+writeLines(discordant_genes, "discordant_genes.txt")
+
+# Summary
+cat("\nUp in both:", length(up_genes))
+cat("\nDown in both:", length(down_genes))
+cat("\nDiscordant:", length(discordant_genes), "\n")
+
+cat(paste(up_genes, collapse = ","), "\n")
+cat(paste(down_genes, collapse = ","), "\n")
+cat(paste(discordant_genes, collapse = ","), "\n")
+
+#########working code for labeling all genes 07/10/25
+
+
+library(dplyr)
+library(ggplot2)
+library(ggrepel)
+
+# Step 1: Get DE results for cluster 1
+res_0202 <- topTable(res_dl[["1"]], coef = "c_hv_323_HAQER0202", number = Inf)
+res_0297 <- topTable(res_dl[["1"]], coef = "c_hv_312_HAQER0297", number = Inf)
+
+# Step 2: Add gene names
+res_0202$gene <- rownames(res_0202)
+res_0297$gene <- rownames(res_0297)
+
+# Step 3: Merge
+merged <- merge(
+  res_0202,
+  res_0297,
+  by = "gene",
+  suffixes = c("_0202", "_0297")
+)
+
+# Step 4: Apply filters
+filtered <- merged %>%
+  filter(
+    adj.P.Val_0202 < 0.05 | adj.P.Val_0297 < 0.05,
+    abs(logFC_0202) > 0.05 | abs(logFC_0297) > 0.05
+  )
+
+cat("Genes passing filter: ", nrow(filtered), "\n")
+
+# Step 5: Classify direction
+filtered$direction <- ifelse(
+  filtered$logFC_0202 > 0 & filtered$logFC_0297 > 0, "Up in both",
+  ifelse(filtered$logFC_0202 < 0 & filtered$logFC_0297 < 0, "Down in both", "Discordant")
+)
+
+# Step 6: Correlation
+cor_test <- cor.test(filtered$logFC_0202, filtered$logFC_0297)
+cor_label <- sprintf("Pearson r = %.3f\np = %.3g", cor_test$estimate, cor_test$p.value)
+
+# Step 7: Label only significant genes
+filtered$label <- ifelse(
+  (filtered$adj.P.Val_0202 < 0.05 | filtered$adj.P.Val_0297 < 0.05) &
+    !is.na(filtered$gene),
+  filtered$gene,
+  NA
+)
+
+# Optional: To only label significant genes with strong fold changes
+# filtered$label <- ifelse(
+#   (filtered$adj.P.Val_0202 < 0.05 | filtered$adj.P.Val_0297 < 0.05) &
+#     (abs(filtered$logFC_0202) > 0.5 | abs(filtered$logFC_0297) > 0.5) &
+#     !is.na(filtered$gene),
+#   filtered$gene,
+#   NA
+# )
+
+cat("Genes labeled for plotting: ", sum(!is.na(filtered$label)), "\n")
+
+# Step 8: Plot
+p <- ggplot(filtered, aes(x = logFC_0202, y = logFC_0297, color = direction)) +
+  geom_point(alpha = 0.7, size = 1) +
+  geom_smooth(method = "lm", se = FALSE, color = "black", linetype = "dashed") +
+  geom_text_repel(
+    aes(label = label),
+    size = 3,
+    max.overlaps = 20
+  ) +
+  annotate(
+    "text",
+    x = min(filtered$logFC_0202),
+    y = max(filtered$logFC_0297),
+    label = cor_label,
+    hjust = 0,
+    size = 4
+  ) +
+  scale_color_manual(values = c(
+    "Up in both" = "red",
+    "Down in both" = "blue",
+    "Discordant" = "grey70"
+  )) +
+  theme_classic(base_size = 14) +
+  labs(
+    title = "Shared direction of regulation (Cluster 1)_Human",
+    subtitle = "Filtered: adj.P.Val < 0.05 (either), |logFC| > 0.05",
+    x = "log2 FC (323_HAQER0202)",
+    y = "log2 FC (312_HAQER0297)",
+    color = "Direction"
+  )
+
+print(p)
+
+# Save
+ggsave("scatter_comparison_plot.svg", plot = p, width = 6, height = 6, device = "svg")
+
+# Step 9: Export genes
+write.csv(filtered, "filtered_genes.csv", row.names = FALSE)
+
+
+# Up in both
+up_genes <- filtered %>% filter(direction == "Up in both") %>% pull(gene)
+writeLines(up_genes, "upregulated_genes.txt")
+
+# Down in both
+down_genes <- filtered %>% filter(direction == "Down in both") %>% pull(gene)
+writeLines(down_genes, "downregulated_genes.txt")
+
+# Discordant
+discordant_genes <- filtered %>% filter(direction == "Discordant") %>% pull(gene)
+writeLines(discordant_genes, "discordant_genes.txt")
+
+# Summary
+cat("\nUp in both:", length(up_genes))
+cat("\nDown in both:", length(down_genes))
+cat("\nDiscordant:", length(discordant_genes), "\n")
+
+cat(paste(up_genes, collapse = ","), "\n")
+cat(paste(down_genes, collapse = ","), "\n")
+cat(paste(discordant_genes, collapse = ","), "\n")
+
+######### 07/10/25 
+coefNames(res_dl)
+
+library(dplyr)
+library(ggplot2)
+library(ggrepel)
+
+# Define clusters to process
+clusters_to_process <- c("0", "1", "2", "3")
+
+# Define coefficients
+coef_1 <- "c_hv_5_hs111"
+coef_2 <- "c_mv_5_hs111"
+
+# Loop over clusters
+for (cl in clusters_to_process) {
+  
+  message("\n=== Processing Cluster ", cl, " ===")
+  
+  # Step 1: Get DE results for this cluster
+  res_0202 <- topTable(res_dl[[cl]], coef = coef_1, number = Inf)
+  res_0297 <- topTable(res_dl[[cl]], coef = coef_2, number = Inf)
+  
+  # Step 2: Add gene names
+  res_0202$gene <- rownames(res_0202)
+  res_0297$gene <- rownames(res_0297)
+  
+  # Step 3: Merge
+  merged <- merge(
+    res_0202,
+    res_0297,
+    by = "gene",
+    suffixes = c("_0202", "_0297")
+  )
+  
+  # Step 4: Apply filters
+  filtered <- merged %>%
+    filter(
+      adj.P.Val_0202 < 0.05 | adj.P.Val_0297 < 0.05,
+      abs(logFC_0202) > 0.05 | abs(logFC_0297) > 0.05
+    )
+  
+  message("Genes passing filter: ", nrow(filtered))
+  
+  if (nrow(filtered) == 0) {
+    message("⚠️ No significant genes in Cluster ", cl, ". Skipping plot.")
+    next
+  }
+  
+  # Step 5: Classify direction
+  filtered$direction <- ifelse(
+    filtered$logFC_0202 > 0 & filtered$logFC_0297 > 0, "Up in both",
+    ifelse(filtered$logFC_0202 < 0 & filtered$logFC_0297 < 0, "Down in both", "Discordant")
+  )
+  
+  # Step 6: Correlation only if enough data
+  if (nrow(filtered) >= 3) {
+    cor_test <- cor.test(filtered$logFC_0202, filtered$logFC_0297)
+    cor_label <- sprintf("Pearson r = %.3f\np = %.3g", cor_test$estimate, cor_test$p.value)
+  } else {
+    cor_label <- "Not enough data for correlation"
+  }
+  
+  # Step 7: Label significant genes
+  filtered$label <- ifelse(
+    (filtered$adj.P.Val_0202 < 0.05 | filtered$adj.P.Val_0297 < 0.05) &
+      !is.na(filtered$gene),
+    filtered$gene,
+    NA
+  )
+  
+  message("Genes labeled for plotting: ", sum(!is.na(filtered$label)))
+  
+  # Step 8: Plot
+  p <- ggplot(filtered, aes(x = logFC_0202, y = logFC_0297, color = direction)) +
+    geom_point(alpha = 0.7, size = 1) +
+    geom_smooth(method = "lm", se = FALSE, color = "black", linetype = "dashed") +
+    geom_text_repel(
+      aes(label = label),
+      size = 3,
+      max.overlaps = 20
+    ) +
+    annotate(
+      "text",
+      x = min(filtered$logFC_0202, na.rm = TRUE),
+      y = max(filtered$logFC_0297, na.rm = TRUE),
+      label = cor_label,
+      hjust = 0,
+      size = 4
+    ) +
+    scale_color_manual(values = c(
+      "Up in both" = "red",
+      "Down in both" = "blue",
+      "Discordant" = "grey70"
+    )) +
+    theme_classic(base_size = 14) +
+    labs(
+      title = paste0("Shared direction of regulation (Cluster ", cl, ")"),
+      subtitle = "Filtered: adj.P.Val < 0.05 (either), |logFC| > 0.05",
+      x = paste0("log2 FC (", coef_1, ")"),
+      y = paste0("log2 FC (", coef_2, ")"),
+      color = "Direction"
+    )
+  
+  print(p)
+  
+  # Save plot
+  plot_filename <- paste0("scatter_comparison_plot_cluster_", cl, ".svg")
+  ggsave(plot_filename, plot = p, width = 6, height = 6, device = "svg")
+  message("✅ Saved plot: ", plot_filename)
+  
+  # Save filtered genes
+  output_csv <- paste0("filtered_genes_cluster_", cl, ".csv")
+  write.csv(filtered, output_csv, row.names = FALSE)
+  
+  # Save lists of genes
+  up_genes <- filtered %>% filter(direction == "Up in both") %>% pull(gene)
+  down_genes <- filtered %>% filter(direction == "Down in both") %>% pull(gene)
+  discordant_genes <- filtered %>% filter(direction == "Discordant") %>% pull(gene)
+  
+  writeLines(up_genes, paste0("upregulated_genes_cluster_", cl, ".txt"))
+  writeLines(down_genes, paste0("downregulated_genes_cluster_", cl, ".txt"))
+  writeLines(discordant_genes, paste0("discordant_genes_cluster_", cl, ".txt"))
+  
+  # Summary
+  cat("\nUp in both:", length(up_genes), "\n")
+  cat("Down in both:", length(down_genes), "\n")
+  cat("Discordant:", length(discordant_genes), "\n")
+  
+  # Optional: print lists
+  cat("\nUp genes:\n", paste(up_genes, collapse = ","), "\n")
+  cat("Down genes:\n", paste(down_genes, collapse = ","), "\n")
+  cat("Discordant genes:\n", paste(discordant_genes, collapse = ","), "\n")
+}
+
+
+
+########05/15/25
+
+
+# Step 1: Get DE results for cluster 1
+res_0202 <- topTable(res_dl[["1"]], coef = "c_hv_323_HAQER0202", number = Inf)
+res_0297 <- topTable(res_dl[["1"]], coef = "c_hv_312_HAQER0297", number = Inf)
+
+# Step 2: Add gene names as a column
+res_0202$gene <- rownames(res_0202)
+res_0297$gene <- rownames(res_0297)
+
+# Step 3: Merge by gene
+merged <- merge(res_0202, res_0297, by = "gene", suffixes = c("_0202", "_0297"))
+
+
+# Classify genes by shared direction
+merged$direction <- ifelse(
+  merged$logFC_0202 > 0 & merged$logFC_0297 > 0, "Up in both",
+  ifelse(merged$logFC_0202 < 0 & merged$logFC_0297 < 0, "Down in both", "Discordant")
+)
+
+# Plot
+library(ggplot2)
+ggplot(merged, aes(x = logFC_0202, y = logFC_0297, color = direction)) +
+  geom_point(alpha = 0.6, size = 0.8) +
+  scale_color_manual(values = c("Up in both" = "red", "Down in both" = "blue", "Discordant" = "grey80")) +
+  theme_classic() +
+  labs(
+    title = "Shared direction of regulation (Cluster 1)",
+    x = "log2 FC (323_HAQER0202)", y = "log2 FC (312_HAQER0297)"
+  )
+
+
+cor.test(merged$logFC_0202, merged$logFC_0297, method = "pearson")
+
+
+cor_value <- cor(merged$logFC_0202, merged$logFC_0297)
+cor_label <- paste0("Pearson r = ", signif(cor_value, 3))
+
+gaba_genes <- c("GAD1", "GAD2", "SLC6A1", "SLC32A1", "GPHN", "ARHGEF9", "GABRA1", "GABRB2", "GABRG2")
+
+merged$label <- ifelse(merged$gene %in% gaba_genes, merged$gene, NA)
+library(ggrepel)
+
+ggplot(merged, aes(x = logFC_0202, y = logFC_0297, color = direction)) +
+  geom_point(alpha = 0.6, size = 0.8) +
+  geom_smooth(method = "lm", se = FALSE, color = "black", linetype = "dashed") +
+  geom_text_repel(aes(label = label), size = 3, max.overlaps = 20) +
+  annotate("text", x = -2, y = 3.5, label = cor_label, hjust = 0, size = 4) +
+  scale_color_manual(values = c("Up in both" = "red", "Down in both" = "blue", "Discordant" = "grey80")) +
+  theme_classic() +
+  labs(
+    title = "Shared direction of regulation (Cluster 1)",
+    x = "log2 FC (323_HAQER0202)",
+    y = "log2 FC (312_HAQER0297)",
+    color = "Regulation"
+  )
+
+
+
+cat("Total merged genes:", nrow(merged), "\n")
+cat("adj.P.Val < 0.05 (0202):", sum(merged$adj.P.Val_0202 < 0.05), "\n")
+cat("adj.P.Val < 0.05 (0297):", sum(merged$adj.P.Val_0297 < 0.05), "\n")
+cat("abs(logFC) > 0.5 (either):", sum(abs(merged$logFC_0202) > 0.5 | abs(merged$logFC_0297) > 0.5), "\n")
+cat("AveExpr > 2 (either):", sum(merged$AveExpr_0202 > 2 | merged$AveExpr_0297 > 2), "\n")
+
+
+
+# Step 1: Get DE results
+res_0202 <- topTable(res_dl[["1"]], coef = "c_hv_323_HAQER0202", number = Inf)
+res_0297 <- topTable(res_dl[["1"]], coef = "c_hv_312_HAQER0297", number = Inf)
+
+# Step 2: Add gene names
+res_0202$gene <- rownames(res_0202)
+res_0297$gene <- rownames(res_0297)
+
+# Step 3: Merge
+merged <- merge(res_0202, res_0297, by = "gene", suffixes = c("_0202", "_0297"))
+
+# Step 4: Apply relaxed filter — significance in either contrast
+filtered <- merged[
+  (merged$adj.P.Val_0202 < 0.05 | merged$adj.P.Val_0297 < 0.05) &
+    (abs(merged$logFC_0202) > 0.5 | abs(merged$logFC_0297) > 0.5) &
+    (merged$AveExpr_0202 > 2 | merged$AveExpr_0297 > 2),
+]
+
+cat("Genes passing relaxed filter: ", nrow(filtered), "\n")
+
+# Step 5: Annotate
+filtered$direction <- ifelse(
+  filtered$logFC_0202 > 0 & filtered$logFC_0297 > 0, "Up in both",
+  ifelse(filtered$logFC_0202 < 0 & filtered$logFC_0297 < 0, "Down in both", "Discordant")
+)
+
+# Step 6: Correlation
+cor_value <- cor(filtered$logFC_0202, filtered$logFC_0297)
+cor_label <- paste0("Pearson r = ", signif(cor_value, 3))
+
+# Step 7: GABA gene labeling
+gaba_genes <- c("GAD1", "GAD2", "SLC6A1", "SLC32A1", "GPHN", "ARHGEF9", "GABRA1", "GABRB2", "GABRG2")
+filtered$label <- ifelse(filtered$gene %in% gaba_genes, filtered$gene, NA)
+
+# Step 8: Plot
+library(ggplot2)
+library(ggrepel)
+
+ggplot(filtered, aes(x = logFC_0202, y = logFC_0297, color = direction)) +
+  geom_point(alpha = 0.7, size = 1) +
+  geom_smooth(method = "lm", se = FALSE, color = "black", linetype = "dashed") +
+  geom_text_repel(aes(label = label), size = 3, max.overlaps = 20) +
+  annotate("text", x = min(filtered$logFC_0202), y = max(filtered$logFC_0297),
+           label = cor_label, hjust = 0, size = 4) +
+  scale_color_manual(values = c("Up in both" = "red", "Down in both" = "blue", "Discordant" = "grey70")) +
+  theme_classic() +
+  labs(
+    title = "Shared direction of regulation (Cluster 1)",
+    subtitle = "Filtered: adj.P.Val < 0.05 (either), |logFC| > 0.5, AveExpr > 2",
+    x = "log2 FC (323_HAQER0202)",
+    y = "log2 FC (312_HAQER0297)",
+    color = "Direction"
+  )
+
+
+
+
+# Upregulated in both
+up_in_both <- filtered[filtered$direction == "Up in both", ]
+write.csv(up_in_both[, c("gene", "logFC_0202", "logFC_0297", "adj.P.Val_0202", "adj.P.Val_0297")],
+          file = "upregulated_in_both.csv", row.names = FALSE)
+
+# Downregulated in both
+down_in_both <- filtered[filtered$direction == "Down in both", ]
+write.csv(down_in_both[, c("gene", "logFC_0202", "logFC_0297", "adj.P.Val_0202", "adj.P.Val_0297")],
+          file = "downregulated_in_both.csv", row.names = FALSE)
+
+# Discordant
+discordant <- filtered[filtered$direction == "Discordant", ]
+write.csv(discordant[, c("gene", "logFC_0202", "logFC_0297", "adj.P.Val_0202", "adj.P.Val_0297")],
+          file = "discordant_genes.csv", row.names = FALSE)
+
+
+# Upregulated in both
+up_genes <- up_in_both$gene
+cat(paste(up_genes, collapse = ","))  # Copy/paste this into Enrichr
+
+# Downregulated in both
+down_genes <- down_in_both$gene
+cat(paste(down_genes, collapse = ","))  # Copy/paste this into Enrichr
+
+
+
+
+
+
+
+#####with modifications 03/23/25 3.42pm
+
+
+res_table <- topTable(res_dl, coef = "c_hv_312_HAQER0297", number = Inf)  # Change coef to your contrast name
+head(res_table)
+
+# Subset significant genes
+sig_genes <- res_table[res_table$adj.P.Val < 0.05, ]
+
+# Create a column indicating significance
+res_table$Significant <- ifelse(res_table$adj.P.Val < 0.05, "Significant", "Not Significant")
+
+
+# Define your gene of interest
+gene_of_interest <-c( "CHL1")
+
+
+# Create columns to define significance and highlight status
+res_table$Significant <- ifelse(res_table$adj.P.Val < 0.05, "Significant", "Not Significant")
+res_table$Highlight <- ifelse(res_table$ID == gene_of_interest, "Gene of Interest", "Other")
+
+p <- ggplot(res_table, aes(x = logFC, y = -log10(P.Value))) +
+  # Plot all points colored by significance
+  geom_point(aes(color = Significant), alpha = 1) +
+  scale_color_manual(values = c("Not Significant" = "grey", "Significant" = "red", "SCEPTRE cis-linked" = "black")) +
+  # Label all significant genes (excluding gene of interest) with red text
+  geom_text_repel(
+    data = subset(res_table, Significant == "Significant" & Highlight != "Gene of Interest"),
+    aes(label = ID),
+    color = "red", size = 3, box.padding = 0.3, max.overlaps = 20
+  ) +
+  # Overlay a black dot for the gene of interest
+  geom_point(data = subset(res_table, Highlight == "Gene of Interest"),
+             color = "black", size = 3) +
+  # Label the gene of interest with black text
+  geom_text_repel(
+    data = subset(res_table, Highlight == "Gene of Interest"),
+    aes(label = ID),
+    color = "black", size = 3, box.padding = 0.3, max.overlaps = 20
+  ) +
+  # If the gene of interest is significant, overlay a red cross on the black dot
+  geom_point(data = subset(res_table, Highlight == "Gene of Interest" & Significant == "Significant"),
+             shape = 4, color = "red", size = 2, stroke = 1) +
+  labs(title = "Volcano Plot with Significant Genes Labeled", 
+       x = "Log Fold Change", y = "-log10(P-value)") +
+  theme_minimal()
+
+print(p)
+
+
+# Cluster specific
+
+# Define your gene of interest
+gene_of_interest <-c( "CHL1","EGFR","EGF")
+
+
+# Create a new column for cluster-specific coloring
+res_table$gene_color <- ifelse(res_table$ID == gene_of_interest, 
+                                  "Highlighted",
+                                  ifelse(res_table$adj.P.Val < 0.05, 
+                                         "Significant", 
+                                         "Not Significant"))
+
+# Define custom colors for the three groups
+custom_colors <- c("Not Significant" = "grey", "Significant" = "red", "SCEPTRE cis-linked" = "black")
+
+cluster_plot <- ggplot(res_table, aes(x = logFC, y = -log10(P.Value))) +
+  geom_point(aes(color = gene_color), alpha = 0.7) +
+  facet_wrap(~ assay) +  # Split by cluster (assuming 'assay' indicates cluster)
+  scale_color_manual(values = custom_colors) +
+  # Label significant genes (excluding the highlighted gene) with red text
+  geom_text_repel(
+    data = subset(res_table, gene_color == "Significant"),
+    aes(label = ID), color = "red", size = 4, box.padding = 0.3
+  ) +
+  # Overlay a black dot for the gene of interest
+  geom_point(data = subset(res_table, gene_color == "Highlighted"),
+             color = "black", size = 3) +
+  # Label the gene of interest with black text
+  geom_text_repel(
+    data = subset(res_table, gene_color == "Highlighted"),
+    aes(label = ID), color = "black", size = 4, box.padding = 0.3
+  ) +
+  # If the gene of interest is significant, overlay a red cross on it
+  geom_point(data = subset(res_table, gene_color == "Highlighted" & adj.P.Val < 0.05),
+             shape = 4, color = "red", size = 2, stroke = 1) +
+  labs(title = "Cluster-Specific Volcano Plot Highlighting TCF4",
+       x = "Log Fold Change", y = "-log10(P-value)") +
+  theme_minimal()
+
+print(cluster_plot)
+###############################
+###3/23/25 With UCSC data
+
+res_dl <- readRDS("/wynton/group/pollen/yash/lowmoischaqers/Dreamlet_val_HM_res_dl_HMDifferentClusters_SCVI_Marchv3.rds")
+
+res_dl
+
+
+plotVolcano(res_dl, coef = "StimStatusstim")
+
+######################
+res_table <- topTable(res_dl, coef = "c_hv_25_HAQER0346", number = Inf)  # Change coef to your contrast name
+head(res_table)
+
+# Subset significant genes
+sig_genes <- res_table[res_table$adj.P.Val < 0.05, ]
+
+# Create a column indicating significance
+res_table$Significant <- ifelse(res_table$adj.P.Val < 0.05, "Significant", "Not Significant")
+
+
+
+# Define genes
+gene_of_interest <- "TMEM242"
+network_genes <- c("ALDH3B1", "ATP5B2", "VCORC1", "WNT2", "WNT3", "PRKG1")
+
+# Assign highlight categories
+res_table$Highlight <- ifelse(res_table$ID == gene_of_interest, "Gene of Interest",
+                              ifelse(res_table$ID %in% network_genes, "Network Gene", "Other"))
+
+# Define significance
+res_table$Significant <- ifelse(res_table$adj.P.Val < 0.05, "Significant", "Not Significant")
+
+# Plot
+p <- ggplot(res_table, aes(x = logFC, y = -log10(P.Value))) +
+  geom_point(aes(color = Significant), alpha = 1) +
+  scale_color_manual(values = c("Not Significant" = "grey", "Significant" = "red")) +
+  
+  # Label all significant genes (excluding special ones) in red
+  geom_text_repel(
+    data = subset(res_table, Significant == "Significant" & !(Highlight %in% c("Gene of Interest", "Network Gene"))),
+    aes(label = ID),
+    color = "red", size = 3, box.padding = 0.3, max.overlaps = 20
+  ) +
+  
+  # Black dot + label for main gene of interest
+  geom_point(data = subset(res_table, Highlight == "Gene of Interest"),
+             color = "black", size = 3) +
+  geom_text_repel(
+    data = subset(res_table, Highlight == "Gene of Interest"),
+    aes(label = ID),
+    color = "black", size = 3, box.padding = 0.3
+  ) +
+  geom_point(data = subset(res_table, Highlight == "Gene of Interest" & Significant == "Significant"),
+             shape = 4, color = "red", size = 2, stroke = 1) +
+  
+  # Blue label for network genes
+  geom_text_repel(
+    data = subset(res_table, Highlight == "Network Gene"),
+    aes(label = ID),
+    color = "blue", size = 3, box.padding = 0.3
+  ) +
+  
+  labs(title = "Volcano Plot with Gene of Interest and Network Genes Highlighted",
+       x = "Log Fold Change", y = "-log10(P-value)") +
+  theme_minimal()
+
+print(p)
+
+#03/24/25 3.10pm Cluster specific
+
+# Convert to data frame if not already
+res_table_df <- as.data.frame(res_table)
+
+# Define genes of interest
+gene_of_interest <- "TMEM242"
+network_genes <- c("ALDH3B1", "ATP5B2", "VCORC1", "WNT2", "WNT3", "PRKG1")
+
+# Assign highlight categories
+res_table_df$Highlight <- ifelse(res_table_df$ID == gene_of_interest, "Gene of Interest",
+                                 ifelse(res_table_df$ID %in% network_genes, "Network Gene", "Other"))
+
+# Define significance
+res_table_df$Significant <- ifelse(res_table_df$adj.P.Val < 0.05, "Significant", "Not Significant")
+
+# Create a cluster-specific volcano plot using facet_wrap(~ assay)
+cluster_plot <- ggplot(res_table_df, aes(x = logFC, y = -log10(P.Value))) +
+  # Plot all points colored by significance
+  geom_point(aes(color = Significant), alpha = 1) +
+  scale_color_manual(values = c("Not Significant" = "grey", "Significant" = "red")) +
+  facet_wrap(~ assay) +  # Split plot by cluster (assay)
+  
+  # Label all significant genes (excluding special ones) with red text
+  geom_text_repel(
+    data = subset(res_table_df, Significant == "Significant" & !(Highlight %in% c("Gene of Interest", "Network Gene"))),
+    aes(label = ID),
+    color = "red", size = 3, box.padding = 0.3, max.overlaps = 20
+  ) +
+  
+  # Overlay a black dot and label for the gene of interest
+  geom_point(data = subset(res_table_df, Highlight == "Gene of Interest"),
+             color = "black", size = 3) +
+  geom_text_repel(
+    data = subset(res_table_df, Highlight == "Gene of Interest"),
+    aes(label = ID),
+    color = "black", size = 3, box.padding = 0.3
+  ) +
+  # If the gene of interest is significant, overlay a red cross on the black dot
+  geom_point(data = subset(res_table_df, Highlight == "Gene of Interest" & Significant == "Significant"),
+             shape = 4, color = "red", size = 2, stroke = 1) +
+  
+  # Label network genes with blue text
+  geom_text_repel(
+    data = subset(res_table_df, Highlight == "Network Gene"),
+    aes(label = ID),
+    color = "blue", size = 3, box.padding = 0.3
+  ) +
+  
+  labs(title = "Cluster-Specific Volcano Plot\nHighlighting Gene of Interest and Network Genes",
+       x = "Log Fold Change", y = "-log10(P-value)") +
+  theme_minimal()
+
+print(cluster_plot)
+
+##############################################
+
+################ 04/04/25 check coef names
+# Define the file path to res_proc saved from above process run on wynton dreamlet2 in dev2
+res_proc3 <- readRDS("/wynton/group/pollen/yash/lowmoischaqers/lmschaqerval_res_proc_SCVI_v2.rds")
+
+res_proc3
+
+assayNames(res_proc3)
+
+plotVoom(res_proc3, ncol = 4)
+
+dim(assay(res_proc3, "0"))    # shows number of genes × number of cells
+head(rownames(assay(res_proc3, "0")))  # first few gene names
+head(colnames(assay(res_proc3, "0")))  # first few sample IDs
+
+
+contrasts <- c(
+  Diff_715_HAQER0473_H_Val = "species_sgRNAGRCh38_715_HAQER0473 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3",
+  Diff_715_HAQER0473_M_Val = "species_sgRNArhemac10_715_HAQER0473 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3",
+  Diff_525_HAQER0307_H_Val = "species_sgRNAGRCh38_525_HAQER0307 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3",
+  Diff_525_HAQER0307_M_Val = "species_sgRNArhemac10_525_HAQER0307 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3",
+  Diff_653_HAQER1191_H_Val = "species_sgRNAGRCh38_653_HAQER1191 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3",
+  Diff_653_HAQER1191_M_Val = "species_sgRNArhemac10_653_HAQER1191 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3",
+  Diff_5_hs111_H_Val = "species_sgRNAGRCh38_5_hs111 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3",
+  Diff_5_hs111_M_Val = "species_sgRNArhemac10_5_hs111 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3",
+  Diff_1_hs1537_H_Val = "species_sgRNAGRCh38_1_hs1537 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3",
+  Diff_1_hs1537_M_Val = "species_sgRNArhemac10_1_hs1537 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3",
+  Diff_5_hs619_H_Val = "species_sgRNAGRCh38_5_hs619 - (species_sgRNAGRCh38_1_NTC_JMR + species_sgRNAGRCh38_2_NTC_JMR + species_sgRNAGRCh38_16_NTC_JMR)/3",
+  Diff_5_hs619_M_Val = "species_sgRNArhemac10_5_hs619 - (species_sgRNArhemac10_1_NTC_JMR + species_sgRNArhemac10_2_NTC_JMR + species_sgRNArhemac10_16_NTC_JMR)/3"
+)
+
+# set Diff to the difference between the two
+res.dl3 <- dreamlet(res_proc3, ~ 0 + species_sgRNA , contrasts = contrasts)
+
+# see estimated coefficients
+coefNames(res.dl3)
+
+plotForest(res.dl3, coef = "Diff_715_HAQER0473_H_Val", gene = "ANKRD10")
+plotForest(res.dl3, coef = "Diff_715_HAQER0473_M_Val", gene = "ANKRD10")
+plotForest(res.dl3, coef = "Diff_525_HAQER0307_H_Val", gene = "KANK1")
+plotForest(res.dl3, coef = "Diff_525_HAQER0307_M_Val", gene = "KANK1")
+
+plotForest(res.dl3, coef = "Diff_653_HAQER1191_H_Val", gene = "NCOR2")
+plotForest(res.dl3, coef = "Diff_653_HAQER1191_M_Val", gene = "NCOR2")
+plotForest(res.dl3, coef = "Diff_653_HAQER1191_H_Val", gene = "TEAD2")
+plotForest(res.dl3, coef = "Diff_653_HAQER1191_M_Val", gene = "TEAD2")
+plotForest(res.dl3, coef = "Diff_653_HAQER1191_H_Val", gene = "VGLL3")
+plotForest(res.dl3, coef = "Diff_653_HAQER1191_M_Val", gene = "VGLL3")
+plotForest(res.dl3, coef = "Diff_653_HAQER1191_H_Val", gene = "ESR1")
+plotForest(res.dl3, coef = "Diff_653_HAQER1191_M_Val", gene = "ESR1")
+plotForest(res.dl3, coef = "Diff_653_HAQER1191_H_Val", gene = "LATS1")
+plotForest(res.dl3, coef = "Diff_653_HAQER1191_M_Val", gene = "LATS1")
+plotForest(res.dl3, coef = "Diff_653_HAQER1191_H_Val", gene = "LATS2")
+plotForest(res.dl3, coef = "Diff_653_HAQER1191_M_Val", gene = "LATS2")
+plotForest(res.dl3, coef = "Diff_653_HAQER1191_H_Val", gene = "YAP1")
+plotForest(res.dl3, coef = "Diff_653_HAQER1191_M_Val", gene = "YAP1")
+plotForest(res.dl3, coef = "Diff_653_HAQER1191_H_Val", gene = "LYPLA2")
+plotForest(res.dl3, coef = "Diff_653_HAQER1191_M_Val", gene = "LYPLA2")
+plotForest(res.dl3, coef = "Diff_653_HAQER1191_H_Val", gene = "APOE")
+plotForest(res.dl3, coef = "Diff_653_HAQER1191_M_Val", gene = "APOE")
+plotForest(res.dl3, coef = "Diff_653_HAQER1191_H_Val", gene = "CCN1")
+plotForest(res.dl3, coef = "Diff_653_HAQER1191_M_Val", gene = "CCN1")
+
+
+
+
+
+###########04/05/25 optimized plotting for H and M validation Dreamlet
+
+# List of genes you want to plot
+genes <- c("NCOR2", "TEAD2", "VGLL3", "ESR1", "LATS1", "LATS2", "YAP1", "LYPLA2", "APOE", "CCN1")
+
+# List of coefficients
+coefs <- c("Diff_653_HAQER1191_H_Val", "Diff_653_HAQER1191_M_Val")
+
+# Loop over both
+for (coef_name in coefs) {
+  for (gene_name in genes) {
+    cat("Plotting:", coef_name, "-", gene_name, "\n")
+    p <- plotForest(res.dl3, coef = coef_name, gene = gene_name)
+    print(p + ggtitle(paste(coef_name, "-", gene_name)))
+    readline(prompt = "Press [Enter] to continue to next plot...")
+  }
+}
+
+
+
+
+
+
+
+
+
+plotForest(res.dl3, coef = "Diff_5_hs111_H_Val", gene = "GLI3")
+plotForest(res.dl3, coef = "Diff_5_hs111_M_Val", gene = "GLI3")
+plotForest(res.dl3, coef = "Diff_1_hs1537_H_Val", gene = "TCF4")
+plotForest(res.dl3, coef = "Diff_1_hs1537_M_Val", gene = "TCF4")
+plotForest(res.dl3, coef = "Diff_5_hs619_H_Val", gene = "DACH1")
+plotForest(res.dl3, coef = "Diff_5_hs619_M_Val", gene = "DACH1")
+
+coef_name <- "Diff_653_HAQER1191_M_Val"
+
+p <- plotForest(res.dl3, coef = coef_name, gene = "TEAD2")
+p + ggtitle(coef_name)
+
+
+# Volcano plot of Diff
+plotVolcano(res.dl3[1:2], coef = "Diff_653_HAQER1191_H_Val")
+
+plotVolcano(res.dl3[1:2], coef = "Diff_653_HAQER1191_M_Val")
+
+
+
+
+
+############## Code in try
+##04/05/25
+
+library(pheatmap)
+
+# Genes you're interested in
+genes <- c("NCOR2", "TEAD2", "VGLL3", "ESR1", "LATS1", "LATS2", "YAP1", 
+           "LYPLA2", "APOE", "CCN1","BDNF","MAPK1","MAPK2","MAP2K1","MAP2K2",
+           "ANGPT2","ADAM10","FGF2","FGFR1","HDAC3","ARNT2","HDAC1",
+           "TBL1","MECP2","PRDM1","HRC","TRPM4","LIN7B","HRC","PPFIA3","TSKS","KLHL26")
+
+genes <- c("VGLL3","NCOR2","TEAD2","STAT2","MECP2","PAK3","IRF3","CRM1","CRM2","CHRM3","PBX2","XPO1")
+# Coefficients
+coefs <- c("Diff_653_HAQER1191_H_Val", "Diff_653_HAQER1191_M_Val")
+
+# Initialize an empty list to store data
+heatmap_data <- list()
+
+for (coef_name in coefs) {
+  # Extract results for each coefficient
+  res_table <- topTable(res.dl3, coef = coef_name, number = Inf)
+  
+  # Keep only your genes of interest
+  res_table_subset <- res_table[res_table$ID %in% genes, ]
+  
+  # Use assay name + coef to keep track
+  assay_prefix <- ifelse(grepl("_H_", coef_name), "H", "M")
+  
+  # Now save the logFC per gene per cluster
+  for (i in seq_len(nrow(res_table_subset))) {
+    gene <- res_table_subset$ID[i]
+    assay <- res_table_subset$assay[i]
+    colname <- paste0(assay_prefix, "_cluster", assay)  # Example: H_cluster0, M_cluster3
+    
+    heatmap_data[[gene]][[colname]] <- res_table_subset$logFC[i]
+  }
+}
+
+# Convert the nested list to a matrix
+heatmap_matrix <- do.call(rbind, lapply(heatmap_data, function(x) {
+  # fill missing clusters with NA
+  all_clusters <- unique(unlist(lapply(heatmap_data, names)))
+  sapply(all_clusters, function(cl) ifelse(!is.null(x[[cl]]), x[[cl]], NA))
+}))
+
+rownames(heatmap_matrix) <- names(heatmap_data)
+
+# OPTIONAL: order clusters logically (e.g., H first then M)
+col_order <- sort(colnames(heatmap_matrix))
+heatmap_matrix <- heatmap_matrix[, col_order]
+
+# Plot heatmap
+pheatmap(
+  heatmap_matrix,
+  cluster_rows = TRUE, cluster_cols = TRUE,
+  main = "Gene expression shifts across H and M clusters",
+  color = colorRampPalette(c("blue", "white", "red"))(100),
+  na_col = "grey"
+)
+
+
+
+
+
+#######take average of all clusters
+
+# Genes you're interested in
+genes <- c("NCOR2", "TEAD2", "VGLL3", "ESR1", "LATS1", "LATS2", "YAP1", "LYPLA2", "APOE", "CCN1", 
+           "BDNF", "MAPK1", "MAPK2", "MAP2K1", "MAP2K2", "ANGPT2", "ADAM10", "FGF2", "FGFR1",
+           "HDAC3", "ARNT2", "HDAC1", "TBL1", "MECP2", "PRDM1","SOX2")
+
+# Coefficients
+coefs <- c("Diff_653_HAQER1191_H_Val", "Diff_653_HAQER1191_M_Val")
+
+# Initialize an empty list
+heatmap_data <- list()
+
+for (coef_name in coefs) {
+  # Extract results for each coefficient
+  res_table <- topTable(res.dl3, coef = coef_name, number = Inf)
+  
+  # Subset to genes of interest
+  res_table_subset <- res_table[res_table$ID %in% genes, ]
+  
+  # Determine if this is H or M
+  group_label <- ifelse(grepl("_H_", coef_name), "H", "M")
+  
+  # For each gene, store the logFCs
+  for (i in seq_len(nrow(res_table_subset))) {
+    gene <- res_table_subset$ID[i]
+    logFC <- res_table_subset$logFC[i]
+    
+    # Append to list
+    if (is.null(heatmap_data[[gene]])) {
+      heatmap_data[[gene]] <- list(H = c(), M = c())
+    }
+    heatmap_data[[gene]][[group_label]] <- c(heatmap_data[[gene]][[group_label]], logFC)
+  }
+}
+
+# Now average across all clusters within H or M
+heatmap_matrix <- do.call(rbind, lapply(heatmap_data, function(x) {
+  c(
+    H_mean = mean(x$H, na.rm = TRUE),
+    M_mean = mean(x$M, na.rm = TRUE)
+  )
+}))
+
+rownames(heatmap_matrix) <- names(heatmap_data)
+
+# Plot the final heatmap
+library(pheatmap)
+
+pheatmap(
+  heatmap_matrix,
+  cluster_rows = TRUE, cluster_cols = FALSE,
+  main = "Average gene expression shifts (H vs M)",
+  color = colorRampPalette(c("blue", "white", "red"))(100),
+  na_col = "grey"
+)
+
+
+
+
+#####################04/06/25
+coefNames(res.dl2)
+# Genes you're interested in
+genes <- c("NCOR2", "TEAD2", "VGLL3", "ESR1", "LATS1", "LATS2", "YAP1", "LYPLA2", "APOE", "CCN1", 
+           "BDNF", "MAPK1", "MAPK2", "MAP2K1", "MAP2K2", "ANGPT2", "ADAM10", "FGF2", "FGFR1","FGF21",
+           "HDAC3", "ARNT2", "HDAC1", "TBL1", "MECP2", "PRDM1","SOX2")
+
+genes <- c("VGLL3","NCOR2","TEAD2","STAT2","MECP2","PAK3","IRF3","CRM1","CRM2","CHRM3","PBX2","XPO1")
+# Coefficients
+coefs <- c("Diff_653_HAQER1191_CHIR", "Diff_653_HAQER1191_Baseline")
+
+# Initialize an empty list to store data
+heatmap_data <- list()
+
+for (coef_name in coefs) {
+  # Extract results for each coefficient
+  res_table <- topTable(res.dl2, coef = coef_name, number = Inf)
+  
+  # Keep only your genes of interest
+  res_table_subset <- res_table[res_table$ID %in% genes, ]
+  
+  # Use assay name + coef to keep track
+  assay_prefix <- ifelse(grepl("_H_", coef_name), "H", "M")
+  
+  # Now save the logFC per gene per cluster
+  for (i in seq_len(nrow(res_table_subset))) {
+    gene <- res_table_subset$ID[i]
+    assay <- res_table_subset$assay[i]
+    colname <- paste0(assay_prefix, "_cluster", assay)  # Example: H_cluster0, M_cluster3
+    
+    heatmap_data[[gene]][[colname]] <- res_table_subset$logFC[i]
+  }
+}
+
+# Convert the nested list to a matrix
+heatmap_matrix <- do.call(rbind, lapply(heatmap_data, function(x) {
+  # fill missing clusters with NA
+  all_clusters <- unique(unlist(lapply(heatmap_data, names)))
+  sapply(all_clusters, function(cl) ifelse(!is.null(x[[cl]]), x[[cl]], NA))
+}))
+
+rownames(heatmap_matrix) <- names(heatmap_data)
+
+# OPTIONAL: order clusters logically (e.g., H first then M)
+col_order <- sort(colnames(heatmap_matrix))
+heatmap_matrix <- heatmap_matrix[, col_order]
+
+# Plot heatmap
+pheatmap(
+  heatmap_matrix,
+  cluster_rows = TRUE, cluster_cols = TRUE,
+  main = "Gene expression shifts across H and M clusters",
+  color = colorRampPalette(c("blue", "white", "red"))(100),
+  na_col = "grey"
+)
+
+
+
+
+library(pheatmap)
+
+# Genes you're interested in
+genes <- c("VGLL3","NCOR2","TEAD2","STAT2","WNT3A","WNT2B","LRG5","FOXF2","TCF4","NCOA1","NCOA4",
+           "LATS1", "LATS2", "YAP1", "LYPLA2", "APOE", "CCN1", "IKZF2", "ZNF768",
+           "MAPK1", "MAPK2", "MAP2K1", "MAP2K2", "ANGPT2", "ADAM10", "FGF2", "FGFR1","FGF21",
+           "HDAC3", "ARNT2", "HDAC1", "TBL1", "MECP2","SOX2","TAFAZZIN","PRDM1")
+
+#,"MECP2","PAK3","IRF3","APOE","PRDM1","CHRM3","PBX2","XPO1","HDAC3")
+##Check later for ,"BDNF", "PRDM1","ESR1" shows diff expression but affects clustering bc of missing clusters
+
+# Coefficients for CHIR and Baseline
+coefs <- c("Diff_653_HAQER1191_CHIR", "Diff_653_HAQER1191_Baseline")
+
+# Initialize an empty list to store data
+heatmap_data <- list()
+
+for (coef_name in coefs) {
+  # Extract results for each coefficient
+  res_table <- topTable(res.dl2, coef = coef_name, number = Inf)
+  
+  # Keep only your genes of interest
+  res_table_subset <- res_table[res_table$ID %in% genes, ]
+  
+  # Use CHIR or Baseline as prefix
+  assay_prefix <- ifelse(grepl("CHIR", coef_name), "CHIR", "Baseline")
+  
+  # Save the logFC per gene per cluster
+  for (i in seq_len(nrow(res_table_subset))) {
+    gene <- res_table_subset$ID[i]
+    assay <- res_table_subset$assay[i]
+    colname <- paste0(assay_prefix, "_cluster", assay)  # Example: CHIR_cluster0, Baseline_cluster4
+    heatmap_data[[gene]][[colname]] <- res_table_subset$logFC[i]
+  }
+}
+
+# Convert the nested list to a matrix
+heatmap_matrix <- do.call(rbind, lapply(heatmap_data, function(x) {
+  all_clusters <- unique(unlist(lapply(heatmap_data, names)))
+  sapply(all_clusters, function(cl) ifelse(!is.null(x[[cl]]), x[[cl]], NA))
+}))
+
+rownames(heatmap_matrix) <- names(heatmap_data)
+
+# Order clusters: Baseline first, then CHIR
+col_order <- sort(colnames(heatmap_matrix))
+heatmap_matrix <- heatmap_matrix[, col_order]
+
+# Plot the heatmap
+pheatmap(
+  heatmap_matrix,
+  cluster_rows = TRUE, cluster_cols = TRUE,
+  main = "Gene expression shifts: Baseline vs CHIR",
+  color = colorRampPalette(c("blue", "white", "red"))(100),
+  na_col = "grey"
+)
+
+
+########################For H v M comparsion
+
+
+# Genes you're interested in
+genes <- c("VGLL3","NCOR2","TEAD2","STAT2","WNT3A","WNT2B","LRG5","FOXF2","TCF4","NCOA1","NCOA4",
+           "LATS1", "LATS2", "YAP1", "LYPLA2", "APOE", "CCN1", "IKZF2", "ZNF768","EGR1","SP1",
+           "MAPK1", "MAPK2", "MAP2K1", "MAP2K2", "ANGPT2", "ADAM10", "FGF2", "FGFR1","FGF21",
+           "HDAC3", "ARNT2", "HDAC1", "TBL1", "MECP2","SOX2","TAFAZZIN","PRDM1")
+
+#,"MECP2","PAK3","IRF3","APOE","PRDM1","CHRM3","PBX2","XPO1","HDAC3")
+##Check later for ,"BDNF", "PRDM1","ESR1" shows diff expression but affects clustering bc of missing clusters
+
+#####################
+
+##############03/24/25 6.54pm
+
+res_dl_val <- readRDS("/wynton/group/pollen/yash/lowmoischaqers/Dreamlet_val_HM_res_dl_HMDifferentClusters_SCVI_Marchv3.rds")
+
+res_dl <- res_dl_val
+res_dl_val
+res_dl
+
+head(res_dl_val)
+
+
+plotForest(res_dl_val, coef = "c_hv_312_HAQER0297", gene = "CHL1")
+plotForest(res_dl_val, coef = "c_hv_312_HAQER0297", gene = "GABRQ")
+plotForest(res_dl_val, coef = "c_hv_323_HAQER0202", gene = "CHL1")
+plotForest(res_dl_val, coef = "c_hv_323_HAQER0202", gene = "GABRQ")
+
+
+# Example for one contrast:
+p <- plotForest(res_dl_val, coef = "c_hv_312_HAQER0297", gene = "GAD2")
+p <- p + ggtitle("c_hv_312_HAQER0297_GAD2")
+print(p)
+
+# Similarly for others:
+p2 <- plotForest(res_dl_val, coef = "c_hv_312_HAQER0297", gene = "GABRQ") + ggtitle("c_hv_312_HAQER0297_GABRQ")
+print(p2)
+p3 <- plotForest(res_dl_val, coef = "c_hv_323_HAQER0202", gene = "CHL1") + ggtitle("c_hv_323_HAQER0202_CHL1")
+print(p3)
+p4 <- plotForest(res_dl_val, coef = "c_hv_323_HAQER0202", gene = "GAD2") + ggtitle("c_hv_323_HAQER0202_GAD2")
+print(p4)
+
+
+
+#####04/13/25 2.32pm trying to create a loop:
+
+
+# names of estimated coefficients
+coefNames(res_dl)
+
+################### 05/01/25 3.44pm
+
+
+plotVolcano(res_dl, coef = "c_hv_653_HAQER1191")
+plotVolcano(res_dl, coef = "c_mv_653_HAQER1191")
+plotVolcano(res_dl, coef = "cmvh_v_HAQER1191")
+
+
+plotForest(res_dl, coef = "c_hv_653_HAQER1191", gene = "NCOR2")
+plotForest(res_dl, coef = "c_mv_653_HAQER1191", gene = "NCOR2")
+plotForest(res_dl, coef = "cmvh_v_HAQER1191", gene = "NCOR2")
+
+
+plotForest(res_dl, coef = "c_hv_653_HAQER1191", gene = "TEAD2")
+plotForest(res_dl, coef = "c_mv_653_HAQER1191", gene = "TEAD2")
+plotForest(res_dl, coef = "cmvh_v_HAQER1191", gene = "TEAD2")
+
+
+plotForest(res_dl, coef = "c_hv_5_hs111", gene = "GLI3")
+plotForest(res_dl, coef = "c_mv_5_hs111", gene = "GLI3")
+plotForest(res_dl, coef = "cmvh_v_hs111", gene = "GLI3")
+
+plotForest(res_dl, coef = "c_hv_1_hs1537", gene = "TCF4")
+plotForest(res_dl, coef = "c_mv_1_hs1537", gene = "TCF4")
+plotForest(res_dl, coef = "cmvh_v_hs1537", gene = "TCF4")
+
+
+plotForest(res_dl, coef = "c_hv_525_HAQER0307", gene = "KANK1")
+plotForest(res_dl, coef = "c_mv_525_HAQER0307", gene = "KANK1")
+plotForest(res_dl, coef = "cmvh_v_HAQER0307", gene = "KANK1")
+
+
+
+
+plotForest(res_dl, coef = "c_hv_715_HAQER0473", gene = "ANKRD10")
+plotForest(res_dl, coef = "c_mv_715_HAQER0473", gene = "ANKRD10")
+plotForest(res_dl, coef = "cmvh_v_HAQER0473_1", gene = "ANKRD10")
+
+
+
+plotForest(res_dl, coef = "c_hv_717_HAQER0473", gene = "ANKRD10")
+plotForest(res_dl, coef = "c_mv_717_HAQER0473", gene = "ANKRD10")
+plotForest(res_dl, coef = "cmvh_v_HAQER0473_2", gene = "ANKRD10")
+
+
+
+plotVolcano(res_dl, coef = "c_hv_715_HAQER0473")
+plotVolcano(res_dl, coef = "c_mv_715_HAQER0473")
+plotVolcano(res_dl, coef = "cmvh_v_HAQER0473_1")
+
+
+
+
+# Create an empty list to hold plots (if desired)
+plot_list <- list()
+
+# Define your gene_of_interest_map list
+# Define your gene_of_interest_map list
+gene_of_interest_map <- list(
+  c_hv_691_HAQER1193 = c("ZNF605","GOLGA3"),
+  c_hv_25_HAQER0346 = c("TMEM242"),
+  c_hv_653_HAQER1191 = c("NCOR2"),
+  c_hv_312_HAQER0297 = c("CHL1", "CHL1-AS1", "CHL1-AS2"),
+  c_hv_870_HAQER1235 = c("PIAS4"),
+  c_hv_267_HAQER0710 = c("DPP10"),
+  c_hv_5_hs111 = c("GLI3"),
+  c_hv_827_HAQER0223 = c("EMILIN2", "RP11-703M24.5"),
+  c_hv_3_hs595 = c("ADK", "KAT6B"),
+  c_hv_1_hs1537 = c("TCF4"),
+  c_hv_5_hs619 = c("DACH1"),
+  c_hv_323_HAQER0202 = c("CHL1"),
+  c_hv_715_HAQER0473 = c("ANKRD10"),
+  c_hv_717_HAQER0473 = c("ANKRD10"),
+  c_hv_732_HAQER1049 = c("AHNAK2"),
+  c_hv_350_HAQER0622 = c("TMEM158"),
+  c_hv_907_HAQER0547 = c("NRSN2"),
+  c_hv_360_HAQER0090 = c("RDUR"),
+  c_hv_246_HAQER0074 = c("SLC35F5"),
+  c_hv_525_HAQER0307 = c("KANK1"),
+  c_hv_758_HAQER1402 = c("ARRDC4"),
+  
+  c_mv_691_HAQER1193 = c("ZNF605","GOLGA3"),
+  c_mv_25_HAQER0346 = c("TMEM242"),
+  c_mv_653_HAQER1191 = c("NCOR2"),
+  c_mv_312_HAQER0297 = c("CHL1", "CHL1-AS1", "CHL1-AS2"),
+  c_mv_870_HAQER1235 = c("PIAS4"),
+  c_mv_267_HAQER0710 = c("DPP10"),
+  c_mv_5_hs111 = c("GLI3"),
+  c_mv_827_HAQER0223 = c("EMILIN2", "RP11-703M24.5"),
+  c_mv_3_hs595 = c("ADK", "KAT6B"),
+  c_mv_1_hs1537 = c("TCF4"),
+  c_mv_5_hs619 = c("DACH1"),
+  c_mv_323_HAQER0202 = c("CHL1"),
+  c_mv_715_HAQER0473 = c("ANKRD10"),
+  c_mv_717_HAQER0473 = c("ANKRD10"),
+  c_mv_732_HAQER1049 = c("AHNAK2"),
+  c_mv_350_HAQER0622 = c("TMEM158"),
+  c_mv_907_HAQER0547 = c("NRSN2"),
+  c_mv_360_HAQER0090 = c("RDUR"),
+  c_mv_246_HAQER0074 = c("SLC35F5"),
+  c_mv_525_HAQER0307 = c("KANK1"),
+  c_mv_758_HAQER1402 = c("ARRDC4"))
+
+########################
+
+library(ggplot2)
+library(ggrepel)
+library(limma)   # for topTable(); ensure your DREAMlet result is in res_dl
+
+# Create an empty list to hold plots (if desired)
+plot_list <- list()
+
+# Define your updated gene_of_interest_map list
+gene_of_interest_map <- list(
+  cmvh_v_HAQER0307   = c("KANK1"),
+  cmvh_v_HAQER1191   = c("NCOR2"),
+  cmvh_v_hs111       = c("GLI3"),
+  cmvh_v_hs595       = c("ADK", "KAT6B"),
+  cmvh_v_hs1537      = c("TCF4"),
+  cmvh_v_hs619       = c("DACH1"),
+  cmvh_v_HAQER0202   = c("CHL1"),
+  cmvh_v_HAQER0473_2 = c("ANKRD10"),
+  cmvh_v_HAQER0473_1 = c("ANKRD10")
+)
+
+# Define coef_names based on the gene_of_interest_map names
+coef_names <- names(gene_of_interest_map)
+
+# Loop over each coefficient/contrast and display plots one-by-one
+for(coef in coef_names) {
+  
+  # Extract results for the given coefficient from your DREAMlet result object (res_dl)
+  res_table <- topTable(res_dl, coef = coef, number = Inf)
+  
+  # Define significance using adjusted P-value < 0.05 and create a column
+  res_table$Significant <- ifelse(res_table$adj.P.Val < 0.05, "Significant", "Not Significant")
+  
+  # Assign highlight category based on gene mapping:
+  # Mark as "Gene of Interest" if ID is in the list for that coefficient; otherwise "Other"
+  res_table$Highlight <- ifelse(res_table$ID %in% gene_of_interest_map[[coef]],
+                                "Gene of Interest", "Other")
+  
+  # Create the volcano plot using the high MOI result table
+  p <- ggplot(res_table, aes(x = logFC, y = -log10(P.Value))) +
+    # Plot all points by significance (red for significant, grey for not)
+    geom_point(aes(color = Significant), alpha = 1) +
+    scale_color_manual(values = c("Not Significant" = "grey", "Significant" = "red")) +
+    
+    # *** NEW LAYER ***: Overlay a black dot for every cis gene (Gene of Interest) regardless of significance
+    geom_point(data = subset(res_table, Highlight == "Gene of Interest"),
+               color = "black", size = 3) +
+    
+    # Annotate non-cis genes (only if significant) in plain red text
+    geom_text_repel(
+      data = subset(res_table, Significant == "Significant" & Highlight != "Gene of Interest"),
+      aes(label = ID),
+      color = "red", size = 3, fontface = "plain", box.padding = 0.3, max.overlaps = 50
+    ) +
+    
+    # Annotate cis genes that are significant in bold black text
+    geom_text_repel(
+      data = subset(res_table, Highlight == "Gene of Interest" & Significant == "Significant"),
+      aes(label = ID),
+      color = "black", size = 3, fontface = "bold", box.padding = 0.3, max.overlaps = 50
+    ) +
+    
+    # Annotate cis genes that are not significant in plain black text
+    geom_text_repel(
+      data = subset(res_table, Highlight == "Gene of Interest" & Significant == "Not Significant"),
+      aes(label = ID),
+      color = "black", size = 3, fontface = "plain", box.padding = 0.3, max.overlaps = 50
+    ) +
+    
+    labs(title = paste("Volcano Plot for", coef),
+         x = "Log Fold Change", y = "-log10(P-value)") +
+    theme_minimal()
+  
+  # Optionally, store the plot in the list
+  plot_list[[coef]] <- p
+  
+  # Print the plot to the screen
+  print(p)
+  
+  # Pause execution until Enter is pressed to view plots one-by-one
+  readline(prompt = paste("Press [enter] to continue to the next coefficient (", coef, ")"))
+}
+###################################
+
+
+res_dl_val
+
+coefNames(res_dl_val)
+# create a contrasts called 'Diff' that is the difference between expression
+# in the stimulated and controls.
+# More than one can be specified
+contrasts <- c(Diff = "species_sgRNAGRCh38_1_NTC_JMR - (species_sgRNAGRCh38_2_NTC_JMR+species_sgRNAGRCh38_16_NTC_JMR)/2")
+
+res_proc3
+# Evalaute the regression model without an intercept term.
+# Instead estimate the mean expression in stimulated, controls and then
+# set Diff to the difference between the two
+res.dl2 <- dreamlet(res_proc3, ~ 0 + species_sgRNA, contrasts = contrasts)
+
+# see estimated coefficients
+coefNames(res.dl2)
+
+# Volcano plot of Diff
+plotVolcano(res.dl2[1:2], coef = "Diff")
+
+
+
+
+
+
+plotForest(res_dl, coef = "cmvh_v_HAQER0297", gene = "CHL1")
+
+################################04/16/25 9am Resave Code
+
+res_dl_val <- readRDS("/wynton/group/pollen/yash/lowmoischaqers/Dreamlet_val_HM_res_dl_HMDifferentClusters_SCVI_Marchv3.rds")
+
+res_dl <- res_dl_val
+res_dl_val
+res_dl
+
+head(res_dl_val)
+
+library(ggplot2)
+library(ggrepel)
+library(limma)  # For topTable(), assuming res_dl is your DREAMlet results object
+
+
+# Create an empty list to hold plots (if desired)
+plot_list <- list()
+
+# Define your gene_of_interest_map list
+gene_of_interest_map <- list(
+  c_hv_25_HAQER0346 = c("TMEM242"),
+  c_hv_312_HAQER0297 = c("CHL1", "CHL1-AS1", "CHL1-AS2"),
+  c_hv_870_HAQER1235 = c("PIAS4"),
+  c_hv_267_HAQER0710 = c("DPP10"),
+  c_hv_5_hs111 = c("GLI3"),
+  c_hv_827_HAQER0223 = c("EMILIN2", "RP11-703M24.5"),
+  c_hv_3_hs595 = c("ADK", "KAT6B"),
+  c_hv_1_hs1537 = c("TCF4"),
+  c_hv_5_hs619 = c("DACH1"),
+  c_hv_323_HAQER0202 = c("CHL1"),
+  c_hv_715_HAQER0473 = c("ANKRD10"),
+  c_hv_717_HAQER0473 = c("ANKRD10"),
+  c_hv_732_HAQER1049 = c("AHNAK2"),
+  c_hv_350_HAQER0622 = c("TMEM158"),
+  c_hv_907_HAQER0547 = c("NRSN2")
+)
+
+# Define coef_names based on the gene_of_interest_map names
+coef_names <- names(gene_of_interest_map)
+
+# Loop over each coefficient/contrast and display plots one-by-one
+for(coef in coef_names) {
+  
+  # Extract results for the given coefficient from your DREAMlet result object (res_dl)
+  res_table <- topTable(res_dl, coef = coef, number = Inf)
+  
+  # Define significance using adjusted P-value < 0.05 and create a column
+  res_table$Significant <- ifelse(res_table$adj.P.Val < 0.05, "Significant", "Not Significant")
+  
+  # Assign highlight category based on gene mapping:
+  # Mark as "Gene of Interest" if ID is in the list for that coefficient; otherwise "Other"
+  res_table$Highlight <- ifelse(res_table$ID %in% gene_of_interest_map[[coef]],
+                                "Gene of Interest", "Other")
+  
+  # Create the volcano plot from the results.
+  p <- ggplot(res_table, aes(x = logFC, y = -log10(P.Value))) +
+    # Plot all points colored by significance.
+    geom_point(aes(color = Significant), alpha = 1) +
+    scale_color_manual(values = c("Not Significant" = "grey", "Significant" = "red")) +
+    
+    # *** NEW LAYER ***: Overlay black dots for all cis genes (Gene of Interest)
+    geom_point(data = subset(res_table, Highlight == "Gene of Interest"),
+               color = "black", size = 3) +
+    
+    # Annotate non-cis genes (only if significant) in plain red text.
+    geom_text_repel(
+      data = subset(res_table, Significant == "Significant" & Highlight != "Gene of Interest"),
+      aes(label = ID),
+      color = "red", size = 3, fontface = "plain", box.padding = 0.3, max.overlaps = 50
+    ) +
+    
+    # Annotate cis genes that are significant in bold black text.
+    geom_text_repel(
+      data = subset(res_table, Highlight == "Gene of Interest" & Significant == "Significant"),
+      aes(label = ID),
+      color = "black", size = 3, fontface = "bold", box.padding = 0.3, max.overlaps = 50
+    ) +
+    
+    # Annotate cis genes that are not significant in plain black text.
+    geom_text_repel(
+      data = subset(res_table, Highlight == "Gene of Interest" & Significant == "Not Significant"),
+      aes(label = ID),
+      color = "black", size = 3, fontface = "plain", box.padding = 0.3, max.overlaps = 50
+    ) +
+    
+    labs(title = paste("Volcano Plot for", coef),
+         x = "Log Fold Change", y = "-log10(P-value)") +
+    theme_minimal()
+  
+  # Store the plot in the list (if desired)
+  plot_list[[coef]] <- p
+  
+  # Print the plot to the screen
+  print(p)
+  
+  # Pause execution until Enter is pressed to view plots one-by-one
+  readline(prompt = paste("Press [enter] to continue to the next coefficient (", coef, ")"))
+}
+
+
+
+
+
+
+
+
+# see estimated coefficients
+coefNames(res_dl)
+
+
+#Validation- HM shared sgRNA
+#M_653_HAQER1191_F, M_715_HAQER0473_F, M_525_HAQER0307_F
+
+
+res_proc
+
+genes_of_interest <- c("NCOR2")
+sgRNAs_of_interest <- c("GRCh38_653_HAQER1191")
+
+for (gene in genes_of_interest) {
+  df <- extractData(res_proc, "0", genes = gene)
+  df_subset <- df[df$species_sgRNA %in% sgRNAs_of_interest, ]
+  
+  p <- ggplot(df_subset, aes(x = species_sgRNA, y = .data[[gene]])) +
+    geom_boxplot() +
+    theme_classic() +
+    theme(
+      axis.text.x = element_text(angle = 45, hjust = 1),
+      plot.title = element_text(hjust = 0.5)
+    ) +
+    ylab(bquote(Expression ~ (log[2] ~ CPM))) +
+    ggtitle(gene)
+  
+  print(p)  # or ggsave(paste0(gene, "_selected_sgRNAs.png"), plot = p)
+}
+
+
+genes_of_interest <- c("NCOR2")
+sgRNAs_of_interest <- c(
+  "GRCh38_653_HAQER1191",  # your sgRNA
+  "GRCh38_17_NTC_JMR",
+  "rhemac10_653_HAQER1191",
+  "rhemac10_17_NTC_JMR"
+  
+)
+
+for (gene in genes_of_interest) {
+  df <- extractData(res_proc, "0", genes = gene)
+  df_subset <- df[df$species_sgRNA %in% sgRNAs_of_interest, ]
+  
+  p <- ggplot(df_subset, aes(x = species_sgRNA, y = .data[[gene]])) +
+    geom_boxplot() +
+    theme_classic() +
+    theme(
+      axis.text.x = element_text(angle = 45, hjust = 1),
+      plot.title = element_text(hjust = 0.5)
+    ) +
+    ylab(bquote(Expression ~ (log[2] ~ CPM))) +
+    ggtitle(gene)
+  
+  print(p)
+}
+
+
+
+
+genes_of_interest <- c("NCOR2")
+sgRNAs_of_interest <- c(
+  "GRCh38_653_HAQER1191",  # your sgRNA
+  "GRCh38_1_NTC_JMR",
+  "GRCh38_2_NTC_JMR",
+  "GRCh38_16_NTC_JMR",
+  "GRCh38_17_NTC_JMR",
+  #"GRCh38_870_HAQER1235",
+  "rhemac10_653_HAQER1191",  # your sgRNA
+  "rhemac10_1_NTC_JMR",
+  "rhemac10_2_NTC_JMR",
+  "rhemac10_16_NTC_JMR",
+  "rhemac10_17_NTC_JMR"
+  #"rhemac10_870_HAQER1235"
+  
+  
+)
+
+for (gene in genes_of_interest) {
+  df <- extractData(res_proc, "1", genes = gene)
+  df_subset <- df[df$species_sgRNA %in% sgRNAs_of_interest, ]
+  
+  p <- ggplot(df_subset, aes(x = species_sgRNA, y = .data[[gene]])) +
+    geom_boxplot() +
+    theme_classic() +
+    theme(
+      axis.text.x = element_text(angle = 45, hjust = 1),
+      plot.title = element_text(hjust = 0.5)
+    ) +
+    ylab(bquote(Expression ~ (log[2] ~ CPM))) +
+    ggtitle(gene)
+  
+  print(p)
+}
+
+
+genes_of_interest <- c("TEAD2")
+sgRNAs_of_interest <- c(
+  "GRCh38_653_HAQER1191",  # your sgRNA
+  "GRCh38_1_NTC_JMR",
+  "GRCh38_2_NTC_JMR",
+  "GRCh38_16_NTC_JMR",
+  "GRCh38_17_NTC_JMR",
+  #"GRCh38_870_HAQER1235",
+  "rhemac10_653_HAQER1191",  # your sgRNA
+  "rhemac10_1_NTC_JMR",
+  "rhemac10_2_NTC_JMR",
+  "rhemac10_16_NTC_JMR",
+  "rhemac10_17_NTC_JMR"
+  #"rhemac10_870_HAQER1235"
+  
+  
+)
+
+for (gene in genes_of_interest) {
+  df <- extractData(res_proc, "1", genes = gene)
+  df_subset <- df[df$species_sgRNA %in% sgRNAs_of_interest, ]
+  
+  p <- ggplot(df_subset, aes(x = species_sgRNA, y = .data[[gene]])) +
+    geom_boxplot() +
+    theme_classic() +
+    theme(
+      axis.text.x = element_text(angle = 45, hjust = 1),
+      plot.title = element_text(hjust = 0.5)
+    ) +
+    ylab(bquote(Expression ~ (log[2] ~ CPM))) +
+    ggtitle(gene)
+  
+  print(p)
+}
+
+
+
+
+genes_of_interest <- c("NCOR2","TEAD2")
+sgRNAs_human <- c("GRCh38_653_HAQER1191", "GRCh38_1_NTC_JMR", "GRCh38_2_NTC_JMR", "GRCh38_16_NTC_JMR", "GRCh38_17_NTC_JMR")
+sgRNAs_macaque <- c("rhemac10_653_HAQER1191", "rhemac10_1_NTC_JMR", "rhemac10_2_NTC_JMR", "rhemac10_16_NTC_JMR", "rhemac10_17_NTC_JMR")
+
+library(ggpubr)  # for stat_compare_means
+
+
+for (gene in genes_of_interest) {
+  df <- extractData(res_proc, "0", genes = gene)
+  df_subset <- df[df$species_sgRNA %in% c(sgRNAs_human, sgRNAs_macaque), ]
+  
+  # Create new columns
+  df_subset$species <- ifelse(grepl("^GRCh38", df_subset$species_sgRNA), "human", "macaque")
+  df_subset$perturbation <- ifelse(grepl("NTC", df_subset$species_sgRNA), "NTC", "653_HAQER1191")
+  df_subset$group <- paste(df_subset$species, df_subset$perturbation, sep = "_")
+  
+  # Plot with significance comparisons
+  p <- ggplot(df_subset, aes(x = group, y = .data[[gene]])) +
+    geom_boxplot() +
+    stat_compare_means(
+      comparisons = list(
+        c("human_NTC", "human_653_HAQER1191"),
+        c("macaque_NTC", "macaque_653_HAQER1191")
+      ),
+      method = "wilcox.test",  # or "t.test"
+      label = "p.format"
+    ) +
+    theme_classic() +
+    theme(
+      axis.text.x = element_text(angle = 45, hjust = 1),
+      plot.title = element_text(hjust = 0.5)
+    ) +
+    ylab(bquote(Expression ~ (log[2] ~ CPM))) +
+    ggtitle(gene)
+  
+  print(p)
+}
+
+
+
+
+##########################05/20/25 10.08am
+
+
+genes_of_interest <- c("CHL1")
+sgRNAs_human <- c("GRCh38_312_HAQER0297", "GRCh38_323_HAQER0202", "GRCh38_1_NTC_JMR", "GRCh38_2_NTC_JMR", 
+                  "GRCh38_16_NTC_JMR", "GRCh38_17_NTC_JMR")
+
+library(ggpubr)
+
+for (gene in genes_of_interest) {
+  df <- extractData(res_proc, "0", genes = gene)
+  
+  # Filter only human sgRNAs
+  df_subset <- df[df$species_sgRNA %in% sgRNAs_human, ]
+  
+  # Assign groups
+  df_subset$perturbation <- ifelse(grepl("NTC", df_subset$species_sgRNA),
+                                   "NTC", "870_HAQER1235")
+  
+  # Optional: clean group names (just use perturbation)
+  df_subset$group <- df_subset$perturbation
+  
+  # Plot
+  p <- ggplot(df_subset, aes(x = group, y = .data[[gene]])) +
+    geom_boxplot() +
+    stat_compare_means(
+      comparisons = list(c("NTC", "870_HAQER1235")),
+      method = "wilcox.test",
+      label = "p.format"
+    ) +
+    theme_classic() +
+    theme(
+      axis.text.x = element_text(angle = 45, hjust = 1),
+      plot.title  = element_text(hjust = 0.5)
+    ) +
+    ylab(bquote(Expression ~ (log[2] ~ CPM))) +
+    ggtitle(gene)
+  
+  print(p)
+}
+
+
+#########05/20/25 HAQER0297 and HAQER0202 CHL1 locus effects in cell type specific way
+
+genes_of_interest <- c("CHL1","GABRQ","GAD2","GAD1","GPHN","LIPA","LEF1","SLC17A7")
+sgRNAs_human <- c(
+  "GRCh38_312_HAQER0297",
+  "GRCh38_323_HAQER0202",
+  "GRCh38_1_NTC_JMR",
+  "GRCh38_2_NTC_JMR",
+  "GRCh38_16_NTC_JMR",
+  "GRCh38_17_NTC_JMR"
+)
+
+library(ggpubr)
+
+for (gene in genes_of_interest) {
+  df <- extractData(res_proc, "1", genes = gene)
+  
+  # Filter for only desired sgRNAs
+  df_subset <- df[df$species_sgRNA %in% sgRNAs_human, ]
+  
+  # Label sgRNAs
+  df_subset$perturbation <- ifelse(grepl("312", df_subset$species_sgRNA), "312_HAQER0297",
+                                   ifelse(grepl("323", df_subset$species_sgRNA), "323_HAQER0202", "NTC"))
+  
+  df_subset$group <- df_subset$perturbation
+  
+  # Plot
+  p <- ggplot(df_subset, aes(x = group, y = .data[[gene]])) +
+    geom_boxplot() +
+    stat_compare_means(
+      comparisons = list(
+        c("NTC", "312_HAQER0297"),
+        c("NTC", "323_HAQER0202")
+      ),
+      method = "wilcox.test",
+      label = "p.format"
+    ) +
+    theme_classic() +
+    theme(
+      axis.text.x = element_text(angle = 45, hjust = 1),
+      plot.title  = element_text(hjust = 0.5)
+    ) +
+    ylab(bquote(Expression ~ (log[2] ~ CPM))) +
+    ggtitle(paste("Human:", gene))
+  
+  print(p)
+}
+
+
+####10/20/25 human and rhesus in same x axis
+
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(ggplot2)
+})
+
+# -----------------------------
+# Inputs
+# -----------------------------
+gene_name <- "ANKRD10"
+target_id <- "715_HAQER0473"
+obj <- res_dl              # dreamletResult containing the combined (no-CHIR) coefs
+assays_keep <- c(0,1,2,3)  # your cluster IDs on x-axis
+
+# -----------------------------
+# Find the human/macaque coef names (no CHIR context)
+# Will try common name patterns and keep whichever exist
+# -----------------------------
+cn <- coefNames(obj)
+
+candidates_h <- c(
+  paste0("c_hv_", target_id),
+  paste0("c_h_",  target_id),
+  paste0("c_GRCh38_", target_id)
+)
+candidates_m <- c(
+  paste0("c_mv_", target_id),
+  paste0("c_m_",  target_id),
+  paste0("c_rhemac10_", target_id)
+)
+
+coef_h <- intersect(candidates_h, cn)
+coef_m <- intersect(candidates_m, cn)
+
+if (length(coef_h) == 0 || length(coef_m) == 0) {
+  stop(
+    "Could not find both human and macaque coefs for target: ", target_id, "\n",
+    "Tried human: ", paste(candidates_h, collapse = ", "), "\n",
+    "Tried macaque: ", paste(candidates_m, collapse = ", "), "\n",
+    "Available coefs include (first 20):\n",
+    paste(head(cn, 20), collapse = "\n")
+  )
+}
+
+# Use the first match from each (warn if multiple)
+if (length(coef_h) > 1) message("Multiple human coefs found; using: ", coef_h[1])
+if (length(coef_m) > 1) message("Multiple macaque coefs found; using: ", coef_m[1])
+coef_h <- coef_h[1]
+coef_m <- coef_m[1]
+
+# -----------------------------
+# Helper to extract & annotate one coef
+# -----------------------------
+pull_coef <- function(obj, coef_name, gene, species_tag) {
+  df <- as.data.frame(topTable(obj, coef = coef_name, number = Inf))
+  df %>%
+    filter(ID == gene, assay %in% assays_keep) %>%
+    mutate(
+      species      = species_tag,
+      sgRNA        = paste0("Combined_", target_id),  # single facet label (or drop facet)
+      significance = ifelse(P.Value < 0.05, "*", ""),
+      assay_f      = factor(assay)
+    )
+}
+
+# -----------------------------
+# Build combined table (Human + Macaque)
+# -----------------------------
+gene_h <- pull_coef(obj, coef_h, gene_name, "Human")
+gene_m <- pull_coef(obj, coef_m, gene_name, "Macaque")
+gene_combined <- bind_rows(gene_h, gene_m)
+
+if (!nrow(gene_combined)) stop("No rows for this gene/target; check IDs and assays.")
+
+# -----------------------------
+# Plot (no CHIR facets; same style; species dodging; colored outlines)
+# -----------------------------
+dodge_w <- 0.60
+
+p <- ggplot(gene_combined, aes(x = assay_f, y = logFC, fill = assay_f)) +
+  # body fill (your assay colors), dodged by species
+  geom_col(
+    aes(group = species),
+    position = position_dodge(width = dodge_w),
+    width = 0.40
+  ) +
+  # outline by species: orange (Human) and blue (Macaque)
+  geom_col(
+    aes(group = species, color = species),
+    position = position_dodge(width = dodge_w),
+    width = 0.40,
+    fill = NA,
+    linewidth = 1.2
+  ) +
+  geom_hline(yintercept = 0, color = "black", linetype = "dashed", linewidth = 1) +
+  # stars and p-values
+  geom_text(
+    aes(label = significance, group = species),
+    vjust = -2, size = 8, color = "black", fontface = "bold", family = "Arial",
+    position = position_dodge(width = dodge_w)
+  ) +
+  geom_text(
+    aes(label = sprintf("p = %.2e", P.Value), group = species),
+    vjust = -0.8, size = 4, family = "Arial",
+    position = position_dodge(width = dodge_w)
+  ) +
+  # Single facet (or comment this out to have one panel without facet strip)
+  facet_wrap(~ sgRNA, ncol = 1, scales = "free_x") +
+  scale_fill_manual(values = c("0" = "#66C6A1", "1" = "#D18042", "2" = "#AAA7CC", "3" = "#E79EC5")) +
+  scale_color_manual(values = c(Human = "#FF9933", Macaque = "#2E5989")) +  # outlines
+  theme_classic(base_size = 14, base_family = "Arial") +
+  theme(
+    axis.title = element_blank(),
+    axis.text.x = element_blank(),
+    axis.ticks.x = element_blank(),
+    strip.text = element_blank(),
+    legend.position = "none",
+    panel.spacing = unit(0.3, "lines")
+  )
+
+print(p)
+
+# -----------------------------
+# Save
+# -----------------------------
+outfile <- file.path(
+  "/wynton/home/pollenlab/yabeykoon/HAQ_figs/New_figs",
+  paste0(gene_name, "_", target_id, "_human_macaque_combined.svg")
+)
+ggsave(outfile, plot = p, width = 5.5, height = 4, dpi = 300, device = "svg")
+cat("✅ Plot saved to:\n", outfile, "\n")
+
+
