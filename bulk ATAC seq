@@ -29,7 +29,7 @@ done
 
 
 
-##Bowtie Alignement- align trimmed reads to refernce genome####################################################################################
+##Bowtie Alignement- align trimmed reads to reference genome (hg38 in this example- download and index the reference genome prior to running script below)####################################################################################
 
 
 #!/bin/bash           # the shell language when run outside of the job scheduler
