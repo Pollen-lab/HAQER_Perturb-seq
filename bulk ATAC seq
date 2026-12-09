@@ -152,65 +152,14 @@ done
 
 
 
-##Bedtools intersect with HAQERs and VISTA elements (candidates of interest)####################################################################################
+##Bedtools intersect Genrich peaks with HAQERs and VISTA elements (eg: intersecting GW14 human sample with HAQER hg38 coordinates. Code run locally in the computer for this step)####################################################################################
 
-#!/bin/bash
-#$ -S /bin/bash
-#$ -cwd
-#$ -j y
-#$ -l h_rt=24:00:00
-#
-# Step 6: Find regulatory elements (HAQERs, VISTA enhancers) that overlap ATAC peaks.
-#   An element is kept when >= 50% of the element overlaps a peak
-#   (bedtools intersect -a <elements> -b <peaks> -F 0.5).
-#   Per-sample overlaps are then combined across samples with bedtools multiinter.
-#
-# Usage:  bash 06_bedtools_intersect.sh <species> <element_bed> <label> <peak_dir> <out_dir>
-#   e.g.  bash 06_bedtools_intersect.sh human   haqer.hg38.bed          HAQER peaks/human   results/human/haqer_atac
-#         bash 06_bedtools_intersect.sh human   vista_forebrain.hg38.bed Vista peaks/human   results/human/vista_atac
-#         bash 06_bedtools_intersect.sh macaque haqer.rheMac10.bed      HAQER peaks/macaque results/macaque/haqer_atac
-#   (can also be submitted with qsub; it runs on a single core)
-#
-# Input : <peak_dir>/<sample>_replicates_Genrich.narrowPeak   (from step 5)
-#         <element_bed>  element coordinates in the same genome build as the peaks
-# Output: <out_dir>/<sample>_<label>_ATAC.bed           elements overlapping peaks, per sample
-#         <out_dir>/<species>_<label>_ATAC_union.bed    bedtools multiinter across samples (with header)
-#         <out_dir>/<species>_<label>_ATAC_merged.bed   merged, deduplicated elements open in any sample
 
-set -euo pipefail
-
-SPECIES=${1:?Usage: 06_bedtools_intersect.sh <species> <element_bed> <label> <peak_dir> <out_dir>}
-ELEMENTS=${2:?missing element BED}
-LABEL=${3:?missing label (e.g. HAQER or Vista)}
-PEAK_DIR=${4:?missing peak directory}
-OUT_DIR=${5:?missing output directory}
-
-mkdir -p "$OUT_DIR"
-SORTED_DIR="${OUT_DIR}/sorted"
-mkdir -p "$SORTED_DIR"
-
-# 1. per-sample intersection
-for peaks in "$PEAK_DIR"/*_replicates_Genrich.narrowPeak; do
-    sample=$(basename "$peaks" _replicates_Genrich.narrowPeak)
-    out="${OUT_DIR}/${sample}_${LABEL}_ATAC.bed"
-    echo "[bedtools intersect] ${ELEMENTS} x ${peaks} -> ${out}"
-    bedtools intersect -a "$ELEMENTS" -b "$peaks" -F 0.5 > "$out"
-    bedtools sort -i "$out" > "${SORTED_DIR}/${sample}_${LABEL}_ATAC_sorted.bed"
-done
-
-# 2. union across samples (which samples each element is open in)
-bedtools multiinter -header -i "$SORTED_DIR"/*_sorted.bed \
-    > "${OUT_DIR}/${SPECIES}_${LABEL}_ATAC_union.bed"
-
-# 3. merged, deduplicated set of elements overlapping a peak in any sample
-cat "$SORTED_DIR"/*_sorted.bed \
-  | bedtools sort -i - \
-  | bedtools merge -i - \
-  | sort -u > "${OUT_DIR}/${SPECIES}_${LABEL}_ATAC_merged.bed"
-
-echo "[done] ${LABEL} elements overlapping an ATAC peak in any ${SPECIES} sample:" \
-     "$(wc -l < "${OUT_DIR}/${SPECIES}_${LABEL}_ATAC_merged.bed")"
-
+#first install bedtools the use code below
+bedtools intersect \
+-a /Users/yashmacbookpro/Desktop/HAQERs/haqer.hg38.bed \
+-b /Users/yashmacbookpro/Desktop/bulkatac/human/humangenrich/H14_replicates_Genrich.narrowPeak \
+-F 0.5 > /Users/yashmacbookpro/Desktop/bulkatac/human/haqeratacintersect/14_HAQER_ATAC.bed
 
 
 
